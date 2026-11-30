@@ -76,7 +76,10 @@ struct AppearanceSettings: Codable, Equatable {
     var paragraphSpacing: Double = 0.55
     /// 页边距（相对屏幕宽度的比例）。
     var pageMargin: Double = 0.06
-    /// 是否使用书籍自带排版（关闭后才能应用字体/行距/间距）
+    /// 是否使用书籍自带排版。
+    ///
+    /// 打开后 `ReadiumEngine.preferences` 只下发翻页方式，字号、行距、段距、对齐、
+    /// 字体、前景/背景色、页边距都不再下发给 Readium，交给书自己的 CSS。
     var publisherStyles: Bool = false
     /// 字体族名，nil 表示使用书籍原字体。
     var fontFamily: String?

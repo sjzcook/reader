@@ -125,6 +125,38 @@ ShareExtension/
 
 EPUBKit 仍然留在依赖里，但只在导入链路兜底（Readium 读不出元数据时才用），不再参与阅读。
 
+## 原书版式：尽量不碰书自己的排版
+
+「使用书籍自带排版」打开后，`ReadiumEngine.preferences` 只下发翻页方式（滚动 / 分页、
+单栏 / 双栏），字体、字号、行高、段距、对齐、字体族、前景 / 背景色、页边距一律不下发。
+原因：Readium 的 `publisherStyles` 只关掉 Readium CSS 的「高级设置」那一组，
+`--USER__fontSize` / `--USER__textColor` / `--USER__pageMargins` 仍然会以 `!important`
+注入（见 `ReadiumCSS-after.css`），不逐项跳过的话，打开开关后字号照样被放大
+（19/16 = 1.1875 倍）、正文颜色照样被替换、body 边距照样被覆盖。
+
+即便这样，仍有一些偏差来自 Readium 无条件注入的样式，App 侧用 `EPUBPreferences`
+去不掉：
+
+| 偏差 | 来源 | 影响 |
+|---|---|---|
+| body 左右 20px 内边距被固定 | `after.css` `body{padding:0 var(--RS__pageGutter)!important}` | 书自己的 body padding 无法恢复；已在原书版式下用 `pageMargins = 0` 清零 |
+| body 最大行宽 40rem 且水平居中 | `after.css` `body{max-width:var(--RS__maxLineLength)!important}`；滚动模式另有一条把它钉在 40rem | 竖屏手机（窄于 640pt）无影响；横屏大屏两侧留白 |
+| 根元素字号被钉死为 100% | `after.css` `:root{font-size:100%!important}` | 依赖 `html{font-size:62.5%}` 做 rem 换算的书会偏大 |
+| 图片最大高度 95vh | `before.css` `img{max-height:var(--RS__maxMediaHeight)!important}` | 整页插图会缩到 95% 屏高 |
+| 追加 viewport meta、删除并重写 `dir`、补 `lang` | `ReadiumCSS.swift` | 极少数书（尤其 RTL）会有出入 |
+
+另外，分页模式本身就是「按屏幕重新断页」，属于重排：要谈「还原」，应使用滚动阅读。
+固定版式（`rendition:layout=pre-paginated`）不走上述注入，页面按自己的 viewport
+在 iframe 里等比缩放，是唯一能接近像素级还原的一类。
+
+也没有用 `CSSRSProperties` 去覆盖 `--RS__maxLineLength`：滚动模式下 `after.css` 会把
+该变量在 `body` 上重新钉成 `40rem !important`，覆盖 :root 无效；而分页模式下去掉
+`40rem` 反而会让单栏行宽超过 640pt。同理，`--RS__maxMediaHeight: none` 会顶掉书里的
+`max-height`，在分页模式下把整页封面裁掉，收益不足。这两处要改只能 fork 样式表。
+
+要做到真正零注入，只有 fork readium-css 删掉分页 / 主题模块，或另做一个不注入
+CSS 的 WKWebView 渲染层——后者正是早先被移除的自研引擎。
+
 ## 导入链路（先落盘、后解析）
 
 三条入口（书架「添加」、分享扩展的 Inbox、其它 App 打开）最后都汇到 `ImportService.importFile`：

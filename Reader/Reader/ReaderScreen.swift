@@ -453,7 +453,7 @@ struct AppearanceSheetContent: View {
     private var optionsSection: some View {
         GlassSection(
             "排版选项",
-            footer: "关闭「自带排版」后，字体、字号、行距才会完全生效。固定版式 EPUB 不受这些设置影响。"
+            footer: "打开「自带排版」后，正文只使用书里的字体、字号、行距、颜色和边距，上面的主题、字号、行距、字体与页边距都不再生效（夜间阅读请关闭）。分页模式仍会按屏幕宽度重新断页。固定版式 EPUB 不受这些设置影响。"
         ) {
             GlassRow {
                 Toggle("使用书籍自带排版", isOn: $appearance.publisherStyles)

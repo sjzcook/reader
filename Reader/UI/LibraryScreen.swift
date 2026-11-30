@@ -304,6 +304,13 @@ struct PageBackground: View {
 
 // MARK: - 书籍卡片
 
+/// 网格卡片与封面共用的圆角，保证两者观感一致（改一处两边一起变）。
+enum BookTileStyle {
+    static let cornerRadius: CGFloat = 7
+    /// 书名字号，用于给两行标题留出等高空间。
+    static let titleFontSize: CGFloat = 13
+}
+
 struct BookCard: View {
     let book: Book
     @EnvironmentObject private var settings: SettingsStore
@@ -320,11 +327,14 @@ struct BookCard: View {
                 }
 
             VStack(alignment: .leading, spacing: 2) {
+                // 最多两行，并且把两行的高度固定留出来：一行书名和两行书名的卡片
+                // 高度一致，同一行的封面、作者、进度才能对齐。
                 Text(book.title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: BookTileStyle.titleFontSize, weight: .medium))
                     .foregroundStyle(settings.appearance.theme.foreground)
-                    .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                    .lineLimit(2, reservesSpace: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text(book.author)
                     .font(.system(size: 11))
                     .foregroundStyle(settings.appearance.theme.foreground.opacity(0.5))
@@ -332,8 +342,8 @@ struct BookCard: View {
             }
         }
         .padding(9)
-        .liquidGlass(cornerRadius: 22, elevation: .low, interactive: true, blendsBackdrop: false)
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .liquidGlass(cornerRadius: BookTileStyle.cornerRadius, elevation: .low, interactive: true, blendsBackdrop: false)
+        .contentShape(RoundedRectangle(cornerRadius: BookTileStyle.cornerRadius, style: .continuous))
     }
 }
 
@@ -350,9 +360,9 @@ struct BookCover: View {
                 GeneratedCover(title: book.title, author: book.author)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: BookTileStyle.cornerRadius, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: BookTileStyle.cornerRadius, style: .continuous)
                 .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.8)
         }
         .shadow(color: .black.opacity(0.16), radius: 8, x: 0, y: 5)

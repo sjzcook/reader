@@ -110,6 +110,25 @@ final class ReadiumEngine {
     func preferences(from appearance: AppearanceSettings) -> EPUBPreferences {
         var prefs = EPUBPreferences()
 
+        // 翻页方式对两种版式都成立：滚动 / 分页、单栏 / 双栏。
+        prefs.publisherStyles = appearance.publisherStyles
+        prefs.scroll = appearance.isScrolling
+        prefs.columnCount = appearance.twoColumns ? .two : .one
+
+        // 「原书版式」：除翻页方式外，任何排版项都不下发。
+        //
+        // Readium 的 publisherStyles 只关掉「高级设置」那一组（字体、行高、段距、
+        // 对齐、断词），字号、颜色、页边距仍然会被无条件注入成 !important 规则
+        // （ReadiumCSS-after.css 的 --USER__fontSize / --USER__textColor /
+        // --USER__pageMargins）。所以这里必须逐项跳过，否则打开了「使用书籍自带
+        // 排版」，字号仍被放大 1.1875 倍、正文颜色仍被替换、页边距仍被覆盖。
+        guard !appearance.publisherStyles else {
+            // 传 0 是为了抵消 ReadiumCSS 给 body 的 `padding: 0 20px !important`；
+            // 书自己的 body padding 无论如何都会被那条规则顶掉，只能选择不加边。
+            prefs.pageMargins = 0
+            return prefs
+        }
+
         switch appearance.theme {
         case .light: prefs.theme = .light
         case .sepia: prefs.theme = .sepia
@@ -122,9 +141,6 @@ final class ReadiumEngine {
         // Readium 的 pageMargins 取值区间约为 0...10，这里把 0...0.2 映射过去。
         prefs.pageMargins = appearance.pageMargin * 10
         prefs.paragraphSpacing = appearance.paragraphSpacing
-        prefs.publisherStyles = appearance.publisherStyles
-        prefs.scroll = appearance.isScrolling
-        prefs.columnCount = appearance.twoColumns ? .two : .one
         prefs.textAlign = appearance.justify ? .justify : .start
         prefs.fontFamily = appearance.fontFamily.map { FontFamily(rawValue: $0) }
         // Readium 的 Color 只接受不带 # 的十六进制或 UIColor，这里统一走 UIColor。
