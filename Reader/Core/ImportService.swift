@@ -43,7 +43,7 @@ struct EPUBSummary {
 /// 导入管线。
 ///
 /// 三条入口最终都汇到 `importFile(at:)`：
-/// 1. 书架「添加」按钮 → 系统文件选择器（`.fileImporter`）
+/// 1. 书架「添加」按钮 → 系统文件选择器（`UIDocumentPickerViewController`，见 `UI/DocumentPicker.swift`）
 /// 2. 分享扩展导入后留下的 Inbox 文件 → `importStagedFile(at:)`
 /// 3. 其它 App 通过 URL Scheme / 文件打开方式递过来的 URL → `onOpenURL` → `importFile`
 ///
@@ -83,9 +83,13 @@ final class ImportService {
 
     // MARK: - 对外入口
 
-    /// 系统文件选择器返回的 URL。
+    /// 系统文件选择器（`UIDocumentPickerViewController`，`asCopy: true`）返回的 URL。
+    ///
+    /// 这些是 picker 复制到 App 临时目录里的副本，导入完顺手删掉，
+    /// 免得一堆几十 MB 的 EPUB 一直堆在 tmp 里等系统清理。
     func importFromPicker(url: URL, into store: LibraryStore) async throws -> ImportResult {
-        try await importFile(at: url, into: store)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try await importFile(at: url, into: store)
     }
 
     /// 导入一个已经可自由读取的本地文件（分享扩展写入 Inbox 的文件），完成后删除源文件。

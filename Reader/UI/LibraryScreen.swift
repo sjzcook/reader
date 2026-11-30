@@ -10,12 +10,19 @@ struct LibraryScreen: View {
     @State private var searchText = ""
     @State private var sort: SortOption = .recent
     @State private var isGrid = true
-    @State private var showImporter = false
-    @State private var showSettings = false
+    /// 设置和文件选择器同一个时间只能开一个，合并成一项，避免给同一个视图挂两个
+    /// `.sheet` 时互相顶掉（iOS 上一直有这个问题）。
+    @State private var activeSheet: ActiveSheet?
     @State private var openedBook: Book?
     @State private var toast: String?
     @State private var isImporting = false
     @State private var pendingDelete: Book?
+
+    enum ActiveSheet: String, Identifiable {
+        case importer
+        case settings
+        var id: String { rawValue }
+    }
 
     enum SortOption: String, CaseIterable, Identifiable {
         case recent = "最近阅读"
@@ -55,7 +62,7 @@ struct LibraryScreen: View {
 
                 if filteredBooks.isEmpty {
                     EmptyLibraryView(isSearching: !searchText.trimmed.isEmpty) {
-                        showImporter = true
+                        activeSheet = .importer
                     }
                 } else if isGrid {
                     gridContent
@@ -91,26 +98,33 @@ struct LibraryScreen: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        showImporter = true
+                        activeSheet = .importer
                     } label: {
                         glassBarIcon("plus")
                     }
                     Button {
-                        showSettings = true
+                        activeSheet = .settings
                     } label: {
                         glassBarIcon("gearshape")
                     }
                 }
             }
-            .sheet(isPresented: $showSettings) {
-                SettingsScreen()
-            }
-            .fileImporter(
-                isPresented: $showImporter,
-                allowedContentTypes: [.epub],
-                allowsMultipleSelection: true
-            ) { result in
-                handlePicked(result)
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .settings:
+                    SettingsScreen()
+                case .importer:
+                    // UIDocumentPickerViewController 包在 sheet 里，选完/取消都要
+                    // 自己把 sheet 关掉，否则 picker dismiss 后会留一页空白。
+                    DocumentPicker(
+                        contentTypes: [.epub],
+                        onPick: { urls in
+                            activeSheet = nil
+                            handlePicked(urls)
+                        },
+                        onCancel: { activeSheet = nil }
+                    )
+                }
             }
             .fullScreenCover(item: $openedBook) { book in
                 ReaderScreen(bookID: book.id)
@@ -213,16 +227,11 @@ struct LibraryScreen: View {
 
     // MARK: - 导入
 
-    private func handlePicked(_ result: Result<[URL], Error>) {
-        switch result {
-        case .failure(let error):
-            // 用常驻弹窗而不是 toast：早前用 2 秒 toast，报错一闪而过，
-            // 用户只会觉得「选了文件没反应」。
-            library.lastError = "选择文件失败：\(error.localizedDescription)"
-        case .success(let urls):
-            guard !urls.isEmpty else { return }
-            Task { await importAll(urls, using: ImportService.shared) }
-        }
+    private func handlePicked(_ urls: [URL]) {
+        // 选择阶段本身不会报错（UIDocumentPickerViewController 的 delegate 没有失败回调），
+        // 失败都发生在导入里，统一由 importAll 汇总到 library.lastError。
+        guard !urls.isEmpty else { return }
+        Task { await importAll(urls, using: ImportService.shared) }
     }
 
     @MainActor
@@ -254,9 +263,9 @@ struct LibraryScreen: View {
                 : "有 \(failures.count) 本书没能导入：\n" + failures.joined(separator: "\n")
         }
         if settings.openAfterImport, let book = lastImported, urls.count == 1, failures.isEmpty {
-            // 文件选择器还在做消失动画时立刻 present 全屏视图会被系统丢掉，
-            // 表现就是「选完文件什么都没发生」，等一帧再打开。
-            try? await Task.sleep(nanoseconds: 400_000_000)
+            // 选择器的 sheet 还在做消失动画时立刻 present 全屏视图会被系统丢掉，
+            // 表现就是「选完文件什么都没发生」，等动画走完再打开。
+            try? await Task.sleep(nanoseconds: 500_000_000)
             openedBook = book
         }
     }
