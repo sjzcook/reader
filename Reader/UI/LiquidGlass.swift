@@ -225,9 +225,20 @@ extension View {
 struct GlassBackdrop: View {
 
     var theme: AppearanceSettings.ThemeKind = .light
+    /// 光晕的呼吸动画。阅读页、设置弹窗把这一页盖住时传 false：
+    /// 这层是「大半径模糊 + 无限循环」，看不见还在跑就是白烧 GPU，
+    /// 长时间阅读后设备降频，翻页和工具栏的动画会跟着一起卡。
     var animated: Bool = true
 
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var drift = false
+
+    /// 真正该不该跑动画：被遮挡、退到后台、开了「减弱动态效果」都停。
+    private var isAnimating: Bool {
+        animated && !reduceMotion && scenePhase == .active
+    }
 
     var body: some View {
         ZStack {
@@ -246,16 +257,21 @@ struct GlassBackdrop: View {
                         at: CGPoint(x: size.width * 0.32, y: size.height * 0.96))
                 }
                 .blur(radius: 70)
-                .scaleEffect(animated && drift ? 1.06 : 0.94)
+                .scaleEffect(drift ? 1.06 : 0.94)
                 .animation(
-                    animated ? .easeInOut(duration: 18).repeatForever(autoreverses: true) : nil,
+                    isAnimating ? .easeInOut(duration: 18).repeatForever(autoreverses: true) : nil,
                     value: drift
                 )
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .onAppear { drift = true }
+        .onAppear { drift = isAnimating }
+        .onDisappear { drift = false }
+        .onChange(of: isAnimating) { value in
+            // 暂停时停在静止状态；重新可见时再开始呼吸。
+            drift = value
+        }
     }
 
     private func orb(_ spec: GlassOrb, diameter: CGFloat, at point: CGPoint) -> some View {

@@ -109,7 +109,9 @@ extension JSONEncoder {
     static var library: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        // 不再 prettyPrinted：索引只给程序读，缩进会让文件大三成左右，
+        // 而阅读进度每次落盘都要重新编码整份索引。
+        encoder.outputFormatting = [.sortedKeys]
         return encoder
     }
 }

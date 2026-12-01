@@ -58,7 +58,8 @@ struct LibraryScreen: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                PageBackground()
+                // 阅读页 / 设置弹窗盖住书架时把光晕动画停掉，别在背后白烧 GPU。
+                PageBackground(animated: openedBook == nil && activeSheet == nil)
 
                 if filteredBooks.isEmpty {
                     EmptyLibraryView(isSearching: !searchText.trimmed.isEmpty) {
@@ -295,10 +296,13 @@ struct LibraryScreen: View {
 // MARK: - 背景
 
 struct PageBackground: View {
+    /// 被别的界面完全盖住时传 false，停掉背景光晕的无限呼吸动画。
+    var animated: Bool = true
+
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
-        GlassBackdrop(theme: settings.appearance.theme)
+        GlassBackdrop(theme: settings.appearance.theme, animated: animated)
     }
 }
 
@@ -352,7 +356,7 @@ struct BookCover: View {
 
     var body: some View {
         ZStack {
-            if let url = book.coverURL, let image = UIImage(contentsOfFile: url.path) {
+            if let url = book.coverURL, let image = CoverImageCache.shared.image(at: url) {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()

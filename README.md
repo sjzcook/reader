@@ -19,6 +19,7 @@
 - **通过分享添加**：系统分享面板中出现「导入到墨读」，文件先落 App Group 共享目录，主 App 下次启动自动入库
 - **其它入口**：`文件` App / 邮件 / 微信「用其他应用打开」直接交给本 App；`modu://import?path=<url>` URL Scheme
 - 阅读：分页 / 滚动两种翻页方式，主题（白天 / 羊皮纸 / 夜间）、字号、行距、段间距、页边距、字体、两端对齐、书籍自带排版开关
+- **全屏阅读**：阅读页隐藏状态栏与 Home 指示条，正文铺满整屏；悬浮工具栏 3 秒后自动让位，点屏幕中部随时呼出
 - 目录跳转、阅读进度自动记忆（用 Readium `Locator` 精确到章内位置）
 - 封面提取、书库搜索、排序（最近 / 添加时间 / 书名 / 作者）、网格 / 列表切换
 - 去重导入（EPUB identifier 或同名同大小文件）
@@ -103,6 +104,7 @@ Reader/
     LibraryScreen.swift      # 书架
     SettingsScreen.swift     # 设置页
     LiquidGlass.swift        # 液态玻璃设计系统：玻璃表面 / 光晕背景 / 玻璃分组卡片
+    CoverImageCache.swift    # 封面解码缓存（NSCache）
   Resources/
     Assets.xcassets          # AppIcon、AccentColor
     Reader.entitlements      # App Group
@@ -156,6 +158,36 @@ EPUBKit 仍然留在依赖里，但只在导入链路兜底（Readium 读不出�
 
 要做到真正零注入，只有 fork readium-css 删掉分页 / 主题模块，或另做一个不注入
 CSS 的 WKWebView 渲染层——后者正是早先被移除的自研引擎。
+
+## 全屏阅读与长时间阅读的流畅度
+
+### 全屏
+
+- 阅读页用 `fullScreenCover` 呈现，再叠上 `.statusBarHidden(true)` 与
+  `.persistentSystemOverlays(.hidden)`：状态栏、Home 指示条都不占位，正文排到屏幕边缘；
+  `ReaderHostController` 里同时重写 `prefersStatusBarHidden` / `prefersHomeIndicatorAutoHidden` 兜底。
+- 状态栏隐藏后竖屏的 `window.safeAreaInsets.top` 可能是 0，Readium 的 `contentInset`
+  把竖屏上边距抬到 52，正文不会钻到刘海 / 灵动岛下面。
+- 悬浮工具栏默认显示 3 秒后自动收起，点屏幕中部随时呼出（目录、外观面板仍从工具栏进入）。
+
+### 长时间阅读为什么会越来越卡
+
+主要是三处「每翻一页都做一遍」的开销，读得越久累计越多：
+
+| 问题 | 以前 | 现在 |
+|---|---|---|
+| 偏好提交 | `updateUIViewController` 每次都 `submitPreferences`，Readium 会重新注入 CSS、重新分页、重建当前章节的 WebView；而翻页本身就会触发一次 body 重算 → 每翻一页重排一次全书 | `ReadiumReaderView.Coordinator` 记住上次提交的 `EPUBPreferences`，只有真的变了才提交，并对拖动字号 / 行距滑块做 180ms 防抖 |
+| 进度落盘 | 每次位置变化立刻 `library.update`：整份书库索引重新编码写盘，`books` 变化又让书架重算一遍 | `ReaderProgressWriter` 防抖 1.2 秒，离开阅读页 / 退到后台时再补一次 |
+| 工具栏状态 | 进度与章节名是阅读容器的 `@State`，翻页会重算整个容器（连带 `updateUIViewController`） | 移到独立的 `ReaderChromeModel`，容器只持有不订阅，翻页只重算工具栏 |
+
+外加两处「一直跑着」的 GPU 开销：
+
+- 书架背景光晕是「大半径模糊 + 无限循环缩放」。阅读页 / 设置弹窗盖住它时（或退到后台、
+  开了「减弱动态效果」）会停掉动画，看不见就不再烧 GPU；
+- 封面以前每次重算 body 都 `UIImage(contentsOfFile:)` 重新读盘解码，现在走
+  `CoverImageCache`（NSCache，48MB 上限，收到内存警告清空）。
+
+书库索引也不再 `.prettyPrinted`：索引只给程序读，缩进会让文件大三成左右，而进度落盘要反复编码整份索引。
 
 ## 导入链路（先落盘、后解析）
 

@@ -1,8 +1,12 @@
 import SwiftUI
+import Combine
 import ReadiumShared
 import ReadiumNavigator
 
 /// 阅读页。阅读渲染统一由 Readium 承担，外面包一层工具栏、目录与外观面板。
+///
+/// 全屏阅读：进入阅读页后状态栏与 Home 指示条一起隐藏，正文一直排到屏幕边缘；
+/// 悬浮工具栏默认显示 3 秒让用户找到返回按钮，之后自动让位，点屏幕中部随时呼出。
 struct ReaderScreen: View {
 
     let bookID: UUID
@@ -29,6 +33,9 @@ struct ReaderScreen: View {
             await load()
         }
         .preferredColorScheme(settings.appearance.theme == .dark ? .dark : .light)
+        // 全屏阅读：状态栏与 Home 指示条不再占位，正文拥有整块屏幕。
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
     }
 
     private func load() async {
@@ -56,6 +63,7 @@ private struct ReadiumReadingContainer: View {
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: LibraryStore
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var engine = ReadiumEngine()
     @State private var publication: Publication?
@@ -66,14 +74,19 @@ private struct ReadiumReadingContainer: View {
     @State private var showAppearance = false
     @State private var toc: [TOCEntry] = []
     @State private var pendingLink: ReadiumShared.Link?
-    @State private var progress: Double
-    @State private var chapterTitle: String
+
+    /// 工具栏状态单独放一个对象：容器只持有、不订阅，
+    /// 翻页时只有工具栏重算，整个阅读容器（以及 Readium 的
+    /// `updateUIViewController`）不会被牵连。
+    @State private var chrome: ReaderChromeModel
+    /// 阅读进度防抖落盘，见 `ReaderProgressWriter`。
+    @State private var progressWriter = ReaderProgressWriter()
+    @State private var chromeAutoHideTask: Task<Void, Never>?
 
     init(book: Book, onClose: @escaping () -> Void) {
         self.book = book
         self.onClose = onClose
-        _progress = State(initialValue: book.progress)
-        _chapterTitle = State(initialValue: book.title)
+        _chrome = State(initialValue: ReaderChromeModel(progress: book.progress, title: book.title))
     }
 
     var body: some View {
@@ -87,7 +100,7 @@ private struct ReadiumReadingContainer: View {
                     onLocationChange: { locator in
                         handleLocation(locator)
                     },
-                    onCenterTap: { withAnimation(.easeInOut(duration: 0.2)) { showChrome.toggle() } },
+                    onCenterTap: { toggleChrome() },
                     pendingLink: pendingLink
                 )
                 .ignoresSafeArea()
@@ -99,18 +112,34 @@ private struct ReadiumReadingContainer: View {
 
             if showChrome, publication != nil {
                 ReaderChrome(
-                    title: chapterTitle,
+                    model: chrome,
                     bookTitle: book.title,
-                    progress: progress,
                     onBack: onClose,
-                    onTOC: { showTOC = true },
-                    onAppearance: { showAppearance = true }
+                    onTOC: {
+                        showChrome = false
+                        showTOC = true
+                    },
+                    onAppearance: {
+                        showChrome = false
+                        showAppearance = true
+                    }
                 )
                 .transition(.opacity)
             }
         }
         .task {
             await open()
+        }
+        .onDisappear {
+            // 离开阅读页：收起定时器，把最后一页的位置补写掉，并释放这本书的解析结果。
+            chromeAutoHideTask?.cancel()
+            chromeAutoHideTask = nil
+            progressWriter.flush()
+            engine.evict(bookID: book.id)
+        }
+        .onChange(of: scenePhase) { phase in
+            // 退到后台 / 被来电等打断时先落盘，回来还能接着读。
+            if phase != .active { progressWriter.flush() }
         }
         .sheet(isPresented: $showTOC) {
             TOCSheet(entries: toc, selectedID: nil) { entry in
@@ -121,6 +150,13 @@ private struct ReadiumReadingContainer: View {
         .sheet(isPresented: $showAppearance) {
             AppearanceSheet(appearance: $settings.appearance)
         }
+        .onChange(of: showTOC) { showing in
+            // 面板关掉后把工具栏再亮一会儿，方便连续调节。
+            if !showing { showChromeBriefly() }
+        }
+        .onChange(of: showAppearance) { showing in
+            if !showing { showChromeBriefly() }
+        }
     }
 
     private func open() async {
@@ -128,26 +164,131 @@ private struct ReadiumReadingContainer: View {
             let opened = try await engine.open(book: book)
             toc = await engine.tableOfContents(for: opened)
             initialLocator = engine.restoreLocator(for: book)
+            progressWriter.bind(engine: engine, library: library, bookID: book.id)
             publication = opened
+            scheduleChromeAutoHide()
         } catch {
             self.error = "打不开这本书：\(error.localizedDescription)\n\n文件可能已损坏，或者不是标准的 EPUB。"
         }
     }
 
     private func handleLocation(_ locator: Locator) {
-        if let total = locator.locations.totalProgression {
-            progress = total
+        let total = locator.locations.totalProgression ?? chrome.progress
+        // 滚动阅读时位置回调很密，进度条按 1% 粒度刷新就够了，
+        // 不必每次都让工具栏重算一遍。
+        if abs(total - chrome.progress) >= 0.005 || total >= 0.999 {
+            chrome.progress = total
         }
-        if let title = locator.title, !title.isEmpty {
-            chapterTitle = title
+        if let title = locator.title, !title.isEmpty, title != chrome.title {
+            chrome.title = title
         }
-        // 节流保存在 MainActor 上直接写，量很小
-        if var latest = library.book(id: book.id) {
-            latest.progress = progress
-            latest.readiumLocatorJSON = engine.encode(locator: locator)
-            if progress >= 0.995 { latest.finishedAt = Date() }
-            library.update(latest)
+        // 翻页会连续触发，这里只记录，真正写库交给防抖。
+        progressWriter.record(locator, progress: total)
+    }
+
+    // MARK: - 工具栏
+
+    private func toggleChrome() {
+        withAnimation(.easeInOut(duration: 0.22)) { showChrome.toggle() }
+        if showChrome {
+            scheduleChromeAutoHide()
+        } else {
+            chromeAutoHideTask?.cancel()
         }
+    }
+
+    /// 工具栏停留 3 秒后自动收起，把屏幕还给正文。
+    private func scheduleChromeAutoHide() {
+        chromeAutoHideTask?.cancel()
+        guard showChrome else { return }
+        chromeAutoHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled, showChrome else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { showChrome = false }
+        }
+    }
+
+    private func showChromeBriefly() {
+        withAnimation(.easeInOut(duration: 0.22)) { showChrome = true }
+        scheduleChromeAutoHide()
+    }
+}
+
+// MARK: - 阅读状态
+
+/// 工具栏要随翻页刷新的那点状态。
+///
+/// 刻意做成独立对象：`ReadiumReadingContainer` 用 `@State` 持有它但不订阅，
+/// 所以翻页只会让工具栏重算，不会连带重算整个阅读容器。
+@MainActor
+final class ReaderChromeModel: ObservableObject {
+
+    @Published var progress: Double
+    @Published var title: String
+
+    init(progress: Double, title: String) {
+        self.progress = progress
+        self.title = title
+    }
+}
+
+/// 阅读进度的防抖写入。
+///
+/// 每翻一页 Readium 都会回调一次位置变化。以前这里立刻 `library.update`：
+/// 每次翻页都要把整份书库索引重新编码写盘，还会让 `books` 这个
+/// `@Published` 数组变化一次（书架在阅读页背后，仍然会跟着重算一遍）。
+/// 连续读一小时就是成百上千次，越读越卡。
+///
+/// 现在改成「停手 1.2 秒后再写」：连续翻页期间一次都不写，
+/// 离开阅读页、退到后台时再补一次，进度不会丢。
+@MainActor
+final class ReaderProgressWriter {
+
+    private var engine: ReadiumEngine?
+    private var library: LibraryStore?
+    private var bookID: UUID?
+
+    private var locator: Locator?
+    private var progress: Double = 0
+    private var pendingSave: Task<Void, Never>?
+
+    func bind(engine: ReadiumEngine, library: LibraryStore, bookID: UUID) {
+        self.engine = engine
+        self.library = library
+        self.bookID = bookID
+    }
+
+    func record(_ locator: Locator, progress: Double) {
+        self.locator = locator
+        self.progress = progress
+        pendingSave?.cancel()
+        pendingSave = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.save()
+        }
+    }
+
+    /// 离开阅读页 / 退到后台时立即落盘。
+    func flush() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        save()
+    }
+
+    private func save() {
+        guard
+            let engine,
+            let library,
+            let bookID,
+            let locator,
+            var book = library.book(id: bookID)
+        else { return }
+
+        book.progress = progress
+        book.readiumLocatorJSON = engine.encode(locator: locator)
+        if progress >= 0.995 { book.finishedAt = Date() }
+        library.update(book)
     }
 }
 
@@ -155,9 +296,8 @@ private struct ReadiumReadingContainer: View {
 
 /// 阅读器顶部/底部工具栏，改成悬浮的液态玻璃胶囊，正文会从玻璃后面透出来。
 struct ReaderChrome: View {
-    let title: String
+    @ObservedObject var model: ReaderChromeModel
     let bookTitle: String
-    let progress: Double
     let onBack: () -> Void
     let onTOC: () -> Void
     let onAppearance: () -> Void
@@ -167,7 +307,7 @@ struct ReaderChrome: View {
     private var foreground: SwiftUI.Color { settings.appearance.theme.foreground }
 
     private var progressText: String {
-        "\(Int(progress * 100))%"
+        "\(Int(model.progress * 100))%"
     }
 
     var body: some View {
@@ -176,7 +316,7 @@ struct ReaderChrome: View {
                 GlassIconButton(systemImage: "chevron.left", action: onBack)
 
                 VStack(spacing: 1) {
-                    Text(title)
+                    Text(model.title)
                         .font(.footnote.weight(.semibold))
                         .lineLimit(1)
                     Text(bookTitle)
@@ -220,7 +360,7 @@ struct ReaderChrome: View {
                         Capsule().fill(foreground.opacity(0.12))
                         Capsule()
                             .fill(foreground.opacity(0.55))
-                            .frame(width: max(4, geo.size.width * progress))
+                            .frame(width: max(4, geo.size.width * model.progress))
                     }
                 }
                 .frame(height: 4)
