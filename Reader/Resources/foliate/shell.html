@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<!--
+  foliate-js 的宿主页。CSP 只放行同源脚本；书里的脚本另外会在
+  `shell.js` 的 transformTarget 钩子里被剥掉（iframe 是 blob: 文档，
+  父页面的 CSP 不保证继承进去，只靠 CSP 不够）。
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src blob: data:; media-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+<title>墨读</title>
+<style>
+    html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+    }
+    foliate-view {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+    }
+</style>
+</head>
+<body>
+<!-- zip.js（UMD，暴露 globalThis.zip）；必须排在 shell.js 前面 -->
+<script src="vendor/libzip.js"></script>
+<script type="module" src="shell.js"></script>
+</body>
+</html>

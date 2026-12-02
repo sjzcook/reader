@@ -21,6 +21,9 @@ struct Book: Identifiable, Codable, Hashable {
     var progress: Double
     /// Readium `Locator` 的 JSON，用于精确恢复上次阅读位置。
     var readiumLocatorJSON: String?
+    /// Foliate 引擎保存的位置（CFI + 整书进度），与 Readium 的位置各存一份，
+    /// 两套引擎的定位格式不通用，切换引擎时按各自字段恢复。
+    var foliateLocationJSON: String? = nil
 
     var lastOpenedAt: Date?
     var finishedAt: Date?
@@ -92,4 +95,20 @@ extension Book {
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     var nonEmpty: String? { trimmed.isEmpty ? nil : trimmed }
+}
+
+/// Foliate 引擎持久化的阅读位置。
+struct FoliateStoredLocation: Codable, Equatable {
+    var cfi: String?
+    var fraction: Double
+
+    var jsonString: String? {
+        guard let data = try? JSONEncoder().encode(self) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func decode(_ json: String?) -> FoliateStoredLocation? {
+        guard let json, let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(FoliateStoredLocation.self, from: data)
+    }
 }

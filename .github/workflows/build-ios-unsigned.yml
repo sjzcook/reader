@@ -73,6 +73,17 @@ jobs:
             DEVELOPMENT_TEAM="" \
             2>&1 | tee dist/ios/build.log
 
+      - name: Verify foliate resources are bundled
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/ModuReader.app"
+          test -f "$APP_PATH/foliate/shell.html"
+          test -f "$APP_PATH/foliate/shell.js"
+          test -f "$APP_PATH/foliate/view.js"
+          test -f "$APP_PATH/foliate/vendor/libzip.js"
+          echo "foliate resources bundled: $(find "$APP_PATH/foliate" -type f | wc -l) files"
+
       - name: Package unsigned IPA
         shell: bash
         run: |

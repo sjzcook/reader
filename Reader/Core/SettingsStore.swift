@@ -21,6 +21,11 @@ final class SettingsStore: ObservableObject {
         didSet { defaults.set(showImportToast, forKey: Keys.showToast) }
     }
 
+    /// 阅读渲染引擎（Readium / Foliate）。
+    @Published var readerEngine: ReaderEngineKind {
+        didSet { defaults.set(readerEngine.rawValue, forKey: Keys.readerEngine) }
+    }
+
     private let defaults: UserDefaults
     /// App Group 内共享的 UserDefaults，扩展与主 App 都要能读到外观等设置。
     private let sharedDefaults: UserDefaults?
@@ -30,6 +35,7 @@ final class SettingsStore: ObservableObject {
         static let openAfterImport = "reader.openAfterImport"
         static let showToast = "reader.showImportToast"
         static let pendingImportCount = "reader.pendingImportCount"
+        static let readerEngine = "reader.engine"
     }
 
     init() {
@@ -46,6 +52,12 @@ final class SettingsStore: ObservableObject {
 
         openAfterImport = store.object(forKey: Keys.openAfterImport) as? Bool ?? true
         showImportToast = store.object(forKey: Keys.showToast) as? Bool ?? true
+        if let raw = store.string(forKey: Keys.readerEngine),
+           let engine = ReaderEngineKind(rawValue: raw) {
+            readerEngine = engine
+        } else {
+            readerEngine = .readium
+        }
     }
 
     private func saveAppearance() {

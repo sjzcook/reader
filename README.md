@@ -1,11 +1,12 @@
 # 墨读 ModuReader
 
-一款用 Swift 编写的 iOS EPUB 阅读器（仅 iPhone）。**阅读渲染统一使用 Readium**，
-导入时的元数据解析也优先走 Readium，EPUBKit 只做兜底：
+一款用 Swift 编写的 iOS EPUB 阅读器（仅 iPhone）。**阅读渲染默认使用 Readium，可选 foliate-js**，
+导入时的元数据解析优先走 Readium，EPUBKit 只做兜底：
 
 | 用途 | 依赖 | 说明 |
 |---|---|---|
-| 阅读渲染 | [readium/swift-toolkit](https://github.com/readium/swift-toolkit) `3.11.1`（~560★，BSD-3） | 分页、字体、主题、目录、阅读位置全由 Readium 的 `EPUBNavigatorViewController` 承担 |
+| 阅读渲染（默认） | [readium/swift-toolkit](https://github.com/readium/swift-toolkit) `3.11.1`（~560★，BSD-3） | 分页、字体、主题、目录、阅读位置全由 Readium 的 `EPUBNavigatorViewController` 承担 |
+| 阅读渲染（可选） | [johnfactotum/foliate-js](https://github.com/johnfactotum/foliate-js)（MIT）+ [zip.js](https://github.com/gildas-lormeau/zip.js)（BSD-3） | WKWebView 里按需解压 EPUB，支持 Range 读取；见下文「双引擎」 |
 | 导入解析 | 同上（`PublicationOpener`） + [witekbobrowski/EPUBKit](https://github.com/witekbobrowski/EPUBKit) `0.4.0`（~320★，MIT） | 元数据/封面优先用 Readium（与阅读同源），EPUBKit 仅作兜底 |
 
 > 导入的原则是**先落盘、后解析**：文件复制进书库就算导入成功，
@@ -19,6 +20,8 @@
 - **通过分享添加**：系统分享面板中出现「导入到墨读」，文件先落 App Group 共享目录，主 App 下次启动自动入库
 - **其它入口**：`文件` App / 邮件 / 微信「用其他应用打开」直接交给本 App；`modu://import?path=<url>` URL Scheme
 - 阅读：分页 / 滚动两种翻页方式，主题（白天 / 羊皮纸 / 夜间）、字号、行距、段间距、页边距、字体、两端对齐、书籍自带排版开关
+- **双引擎**：设置里可切换 Readium（默认）/ Foliate；Foliate 用 Range 按需读取压缩包，
+  大文件更省内存，且「原书版式」下不往书里注入任何 CSS（见下文「双引擎」）
 - **全屏阅读**：阅读页隐藏状态栏与 Home 指示条，正文不避让安全区、铺满整屏；悬浮工具栏 3 秒后自动让位，点屏幕中部随时呼出
 - 目录跳转、阅读进度自动记忆（用 Readium `Locator` 精确到章内位置）
 - 封面提取、书库搜索、排序（最近 / 添加时间 / 书名 / 作者）、网格 / 列表切换
@@ -49,7 +52,7 @@ python tools/test_check_project.py       # 校验器自测（需 PyYAML，可选
 
 `check_project.py` 复刻了 XcodeGen 对 `project.yml` 的主要校验（源目录存在性、excludes 命中、
 包/target 依赖合法性、entitlements 与 App Group、`NSExtensionActivationRule` 括号平衡、
-PrincipalClass 对应类是否存在、bundle id 前缀一致性）。当前结果：**36 项通过，0 警告，0 失败**。
+PrincipalClass 对应类是否存在、bundle id 前缀一致性）。当前结果：**38 项通过，0 警告，0 失败**。
 
 > 注意：它不生成 `.xcodeproj`，也不替代编译。
 
@@ -97,30 +100,42 @@ Reader/
     FileLocations.swift      # App Group 容器目录约定（Books / Covers / Inbox）
     Book.swift               # 书籍模型（元数据 + 阅读进度）
     LibraryStore.swift       # 书库（JSON 索引 + 文件管理）
-    SettingsStore.swift      # 设置（外观、导入行为），存共享 UserDefaults
+    SettingsStore.swift      # 设置（外观、导入行为、渲染引擎），存共享 UserDefaults
     AppearanceSettings.swift # 外观模型
+    ReaderEngineKind.swift   # 渲染引擎枚举（readium / foliate）
     ImportService.swift      # EPUB 解析入库、封面提取、去重
   Reader/
     ReaderScreen.swift       # 阅读页外壳：工具栏、目录、外观面板
     Readium/                 # Readium 封装（Publication、EPUBPreferences、Locator）
+    Foliate/
+      LocalHTTPServer.swift  # 只监听回环的极简 HTTP/1.1 服务（Range + token）
+      FoliateSession.swift   # WKWebView 宿主、消息桥、外观/位置
+      FoliateReaderView.swift# UIViewRepresentable
+      FoliateReadingContainer.swift # Foliate 版阅读页 + 进度落盘
+      FoliateAppearance.swift# AppearanceSettings → 注入 CSS / 分栏参数
   UI/
     LibraryScreen.swift      # 书架
-    SettingsScreen.swift     # 设置页
+    SettingsScreen.swift     # 设置页（含渲染引擎切换）
     LiquidGlass.swift        # 液态玻璃设计系统：玻璃表面 / 光晕背景 / 玻璃分组卡片
     CoverImageCache.swift    # 封面解码缓存（NSCache）
   Resources/
     Assets.xcassets          # AppIcon、AccentColor
     Reader.entitlements      # App Group
+    foliate/                 # foliate-js + shell.html/shell.js + zip.js（整体拷进 bundle）
 ShareExtension/
   ShareViewController.swift  # 分享扩展：只把文件拷进 App Group Inbox，解析留给主 App
   ShareExtension.entitlements
 ```
 
-## 为什么只保留 Readium
+## 为什么只保留 Readium（历史）
+
+> 2026-12-02 更新：可选的 foliate-js 渲染路径又加回来了，见下一节「双引擎」。
+> 下面这段是当时把「自研 WKWebView 引擎」拿掉的理由；其中「多一套路径就要多维护一套排版/进度」
+> 的代价今天依然成立，所以 foliate 只作为可选项，默认仍是 Readium。
 
 早期有两套实现：Readium，以及「EPUBKit 解析 + WKWebView + CSS 多栏自行分页」的自研引擎。
 后者能完全掌控 DOM，但固定版式、内嵌 JS、SVG 外层包裹这些 EPUB 都会退化成普通流式排版，
-长章节首次分页也偏慢，维护成本一直在涨。现在只保留 Readium：
+长章节首次分页也偏慢，维护成本一直在涨。有一段时间里只保留 Readium：
 
 - 一套渲染路径，排版、主题、目录、进度（`Locator` 标准序列化）行为完全一致，用户不会
   因为选了不同引擎看到不同的书；
@@ -231,10 +246,79 @@ CSS 的 WKWebView 渲染层——后者正是早先被移除的自研引擎。
 > `FileManager.migrateLegacyLibraryIfNeeded()` 会在启动时把旧位置的 `Library/` 复制过去，
 > 避免换签名后书架突然变空。
 
+## 双引擎：Readium / Foliate
+
+设置页「阅读引擎」可以切换，默认 Readium，下次打开书籍生效。两套引擎共用书库、导入链路、
+目录面板、外观面板和进度模型，只有渲染层不同。
+
+### Foliate 是怎么接的
+
+- `LocalHTTPServer`：只监听 `127.0.0.1` 的极简 HTTP/1.1 服务，URL 带一次性 token，只读注册过的文件/目录。
+  WKWebView 对自定义 URL scheme 的 `fetch` + `Range` 支持不可靠，走普通 HTTP 才能保证 206 语义，
+  否则 zip.js 会退化成整本下载，OOM 就回来了。
+- `Reader/Resources/foliate/`：foliate-js 原样 vendor（MIT），外层是 `shell.html` / `shell.js`；
+  另外放了完整的 zip.js（BSD-3）——foliate 自带的那份是裁剪过的，只导出 `BlobReader` 等 5 个符号，
+  没有 `HttpReader`，读不了 Range。`fixed-layout.js` 首行的裸模块名 import 已去掉（最低 iOS 27，
+  原生支持 constructable stylesheets）。
+- `shell.js`：用 zip.js 的 `HttpReader` 建 loader，`new EPUB(loader).init()` 后交给 `<foliate-view>`；
+  排版走 `renderer.setStyles(css)` + `flow / max-column-count / max-inline-size / gap / margin` 属性；
+  `relocate` 事件只回传可序列化的 `cfi / fraction / index / tocLabel`（DOM `Range` 过不了桥）。
+- `FoliateSession`：起服务、加载 shell、用 `callAsyncJavaScript` 下发打开/跳转/外观命令；
+  位置存成 `FoliateStoredLocation`（CFI + 总进度）进 `Book.foliateLocationJSON`，
+  和 Readium 的 `readiumLocatorJSON` 各存一份，互不覆盖。
+- `FoliateReadingContainer`：外壳（工具栏 / 目录 / 外观面板 / 全屏）与 Readium 版一致；
+  页边距直接做在 WebView 的宽度上，不写进书的 CSS。
+
+### 大文件 OOM 是怎么解决的
+
+- **整本不进内存**：zip.js 用 `HttpReader` 按 Range 读取。浏览器里实测一本 33 MB 的测试书，
+  打开 + 翻页总共只读了约 70 KB，最大单次 64 KB；foliate 换章时会 `unload` 旧章并
+  `revokeObjectURL`，内存只跟「当前章」有关，跟整本大小无关。
+- **单章兜底**：打开前检查 spine 各项解压后大小，超过 24 MB 直接回退 Readium 并提示原因，
+  不会先 OOM 再崩。
+- **渲染进程兜底**：`webViewWebContentProcessDidTerminate`（WebKit 因内存压力回收进程）
+  也自动回退 Readium，不会白屏。
+- 页边距用 SwiftUI padding，不复制正文、不额外解压。
+
+### 安全
+
+- shell 页有 CSP（`script-src 'self'`、`frame-src blob:`），书页是 blob: iframe；
+  父页 CSP 会继承进 blob 文档（Chromium 实测有效）；
+- 另外在 `transformTarget` 里剥掉书里的 `<script>`、`on*` 属性和 `javascript:` 链接，双保险
+  （`allow-scripts` 是 WebKit bug 218086 逼出来的，iframe sandbox 形同虚设，不能只靠它）；
+- HTTP 服务只监听回环、URL 带随机 token、只读、只注册当前书和资源目录；
+- 外链（http/https/mailto/tel）交给系统浏览器，不在 WebView 里打开。
+
+### 验证状态
+
+- **JS 层已跑通**（Chromium + 支持 Range 的测试服务）：打开、翻页、点击翻页、目录跳转、CFI 恢复、
+  深色/字号注入、滚动模式、固定版式、脚本剥离、33 MB 大文件 Range 读取、单章上限回退。
+- **Swift 层尚未编译**：本地 HTTP 服务、WKWebView 宿主、设置/回退 UI 都要等 CI 的 Xcode 27 编译
+  和真机验证。iOS 上重点看三件事：blob iframe 的渲染与点击、自定义 SHA-1 是否覆盖所有字体混淆、
+  滚动模式的手势是否被 WKWebView 的 UIScrollView 抢走。
+- 已知差距：选中/复制/查词/朗读没有 Readium 完整；固定版式只做了冒烟。
+
+### 与 Readium 的取舍
+
+| | Foliate | Readium |
+|---|---|---|
+| 原书版式 | 真零注入（`setStyles('')` 时一个字节都不写） | Readium CSS 会无条件注入字号/颜色/边距 |
+| 大文件 | Range 按需读取，内存跟单章走 | 按章加载，但排版层更重 |
+| 进度 | CFI + 全节比例 | 标准 `Locator` |
+| 原生体验 | 自己实现选中/菜单/无障碍 | 原生选中、朗读、无障碍 |
+| 格式 | EPUB 已接；MOBI/FB2/CBZ 有潜力 | EPUB/PDF |
+
+两套进度格式不通用，切换引擎时各按各的字段恢复：Readium 用 `readiumLocatorJSON`，
+Foliate 用 `foliateLocationJSON`。
+
 ## 已知限制
 
 - **代码尚未在真机/模拟器上编译过**（作者开发机为 Windows，无 Swift 工具链）。
   所有 Readium API 的签名均对照 [3.11.1 tag 源码](https://github.com/readium/swift-toolkit/tree/3.11.1)
   与官方文档逐个核验，但编译期错误仍可能存在，首次构建若报错多为小问题（缺失 import、
   可选解包），可按报错位置微调。
+- **Foliate 引擎的 Swift 层同样未编译**：本地 HTTP 服务、WKWebView 宿主、设置与回退 UI
+  需要 CI 的 Xcode 27 编译 + 真机验证；JS 层已在 Chromium 里跑过（见「双引擎 → 验证状态」）。
+- Foliate 引擎下选中/复制/查词/朗读、无障碍不如 Readium 完整；两套引擎的阅读进度不能互转，
+  只按各自字段恢复。
 - iOS 27.0+，仅 iPhone（`TARGETED_DEVICE_FAMILY: 1`）。

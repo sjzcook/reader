@@ -35,6 +35,11 @@ targets:
       - path: Reader
         excludes:
           - "Resources/Reader.entitlements"
+          - "Resources/foliate/**"
+      # foliate-js 必须作为「文件夹引用」整体拷进 App bundle：
+      # shell.html 用相对路径 import ./view.js、./epub.js，摊平会全部 404。
+      - path: Reader/Resources/foliate
+        type: folder
     dependencies:
       - package: EPUBKit
         product: EPUBKit
@@ -99,6 +104,10 @@ targets:
         # 允许在「文件」App 里浏览 App 的文稿目录
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # foliate 引擎通过 127.0.0.1 上的本地 HTTP 服务给 WKWebView 供书和脚本，
+        # 走的是明文 HTTP；ATS 需要放行本地网络（只监听回环，不暴露到局域网）。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
 
   ShareExtension:
     type: app-extension

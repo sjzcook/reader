@@ -17,6 +17,7 @@ struct SettingsScreen: View {
                 ScrollView {
                     VStack(spacing: 24) {
                         readingSection
+                        engineSection
                         storageSection
                         aboutSection
                     }
@@ -76,6 +77,31 @@ struct SettingsScreen: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - 阅读引擎
+
+    private var engineSection: some View {
+        GlassSection(
+            "阅读引擎",
+            footer: "切换后下次打开书籍生效。Foliate 把书放进网页里渲染，按需读取压缩包，大文件更省内存；单章过大或渲染进程被系统回收时会自动切回 Readium。"
+        ) {
+            GlassRow {
+                Picker("渲染引擎", selection: $settings.readerEngine) {
+                    ForEach(ReaderEngineKind.allCases) { kind in
+                        Text(kind.title).tag(kind)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            GlassRow(showsDivider: false) {
+                Text(settings.readerEngine.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

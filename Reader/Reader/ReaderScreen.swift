@@ -3,7 +3,7 @@ import Combine
 import ReadiumShared
 import ReadiumNavigator
 
-/// 阅读页。阅读渲染统一由 Readium 承担，外面包一层工具栏、目录与外观面板。
+/// 阅读页。渲染由 Readium 或 Foliate 承担（设置里切换），外面包一层工具栏、目录与外观面板。
 ///
 /// 全屏阅读：进入阅读页后状态栏与 Home 指示条一起隐藏，正文一直排到屏幕边缘；
 /// 悬浮工具栏默认显示 3 秒让用户找到返回按钮，之后自动让位，点屏幕中部随时呼出。
@@ -16,17 +16,40 @@ struct ReaderScreen: View {
 
     @State private var book: Book?
     @State private var loadError: String?
+    @State private var engineOverride: ReaderEngineKind?
+    @State private var fallbackNotice: String?
+    @State private var noticeTask: Task<Void, Never>?
+
+    /// 本次打开实际使用的引擎：设置里选的是默认值，大文件回退时临时改成本书的引擎。
+    private var engine: ReaderEngineKind { engineOverride ?? settings.readerEngine }
 
     var body: some View {
         ZStack {
             settings.appearance.theme.background.ignoresSafeArea()
 
             if let book {
-                ReadiumReadingContainer(book: book, onClose: { dismiss() })
+                if engine == .foliate {
+                    FoliateReadingContainer(book: book, onClose: { dismiss() }) { message in
+                        fallbackNotice = message
+                        engineOverride = .readium
+                        scheduleNoticeDismiss()
+                    }
+                } else {
+                    ReadiumReadingContainer(book: book, onClose: { dismiss() })
+                }
             } else if let loadError {
                 ReaderErrorView(message: loadError, onClose: { dismiss() })
             } else {
                 ProgressView()
+            }
+
+            if let fallbackNotice {
+                VStack {
+                    GlassToast(text: fallbackNotice)
+                        .padding(.top, 56)
+                    Spacer()
+                }
+                .transition(.opacity)
             }
         }
         .task {
@@ -36,6 +59,19 @@ struct ReaderScreen: View {
         // 全屏阅读：状态栏与 Home 指示条不再占位，正文拥有整块屏幕。
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        .onDisappear {
+            noticeTask?.cancel()
+            noticeTask = nil
+        }
+    }
+
+    private func scheduleNoticeDismiss() {
+        noticeTask?.cancel()
+        noticeTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { fallbackNotice = nil }
+        }
     }
 
     private func load() async {
