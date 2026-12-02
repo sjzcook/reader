@@ -2,7 +2,7 @@ name: Reader
 options:
   bundleIdPrefix: com.example
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "27.0"
   createIntermediateGroups: true
   groupSortPosition: top
 
@@ -30,7 +30,7 @@ targets:
   Reader:
     type: application
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "27.0"
     sources:
       - path: Reader
         excludes:
@@ -103,7 +103,7 @@ targets:
   ShareExtension:
     type: app-extension
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "27.0"
     sources:
       - path: ShareExtension
         excludes:

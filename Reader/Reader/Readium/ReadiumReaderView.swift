@@ -159,6 +159,19 @@ struct ReadiumReaderView: UIViewControllerRepresentable {
             host?.attachIfNeeded()
         }
 
+        // MARK: - 全屏：不避让安全区
+
+        /// Readium 默认会把 `window.safeAreaInsets`（刘海、灵动岛、Home 指示条）
+        /// 当成上下内容边距。阅读页要的是整屏铺满的沉浸式排版，这里直接返回
+        /// `.zero`，正文从屏幕最上沿一直排到最下沿。
+        ///
+        /// 这个回调优先于 `Configuration.contentInset`，所以下面构建导航器时
+        /// 也把边距写成了 0。需要恢复「避开刘海」时，改成返回
+        /// `navigator.view.window?.safeAreaInsets` 即可。
+        func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
+            .zero
+        }
+
         /// 构建导航器。只在首次挂载时调用一次。
         func buildNavigator() throws -> EPUBNavigatorViewController {
             let preferences = parent.engine.preferences(from: parent.appearance)
@@ -166,12 +179,12 @@ struct ReadiumReaderView: UIViewControllerRepresentable {
 
             let config = EPUBNavigatorViewController.Configuration(
                 preferences: preferences,
+                // 全屏阅读：正文不避让安全区，上下边距都是 0。
+                // 真正生效的是上面的 `navigatorContentInset(_:)`（它优先于这里的配置），
+                // 这里同步成 0，避免以后误以为还有一圈安全区留白。
                 contentInset: [
-                    // 竖屏：状态栏隐藏后 window 的 safeArea.top 可能是 0，
-                    // 这里给足上边距，正文不会钻到刘海 / 灵动岛下面。
-                    .regular: (top: 52, bottom: 44),
-                    // 横屏：刘海在左右两侧，由安全区自己处理。
-                    .compact: (top: 24, bottom: 24),
+                    .compact: (top: 0, bottom: 0),
+                    .regular: (top: 0, bottom: 0),
                 ]
             )
             let navigator = try EPUBNavigatorViewController(

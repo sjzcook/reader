@@ -19,12 +19,12 @@
 - **通过分享添加**：系统分享面板中出现「导入到墨读」，文件先落 App Group 共享目录，主 App 下次启动自动入库
 - **其它入口**：`文件` App / 邮件 / 微信「用其他应用打开」直接交给本 App；`modu://import?path=<url>` URL Scheme
 - 阅读：分页 / 滚动两种翻页方式，主题（白天 / 羊皮纸 / 夜间）、字号、行距、段间距、页边距、字体、两端对齐、书籍自带排版开关
-- **全屏阅读**：阅读页隐藏状态栏与 Home 指示条，正文铺满整屏；悬浮工具栏 3 秒后自动让位，点屏幕中部随时呼出
+- **全屏阅读**：阅读页隐藏状态栏与 Home 指示条，正文不避让安全区、铺满整屏；悬浮工具栏 3 秒后自动让位，点屏幕中部随时呼出
 - 目录跳转、阅读进度自动记忆（用 Readium `Locator` 精确到章内位置）
 - 封面提取、书库搜索、排序（最近 / 添加时间 / 书名 / 作者）、网格 / 列表切换
 - 去重导入（EPUB identifier 或同名同大小文件）
 - **Liquid Glass 视觉**：书架/设置/阅读页统一使用玻璃卡片与悬浮玻璃胶囊工具栏；
-  iOS 26 上走系统原生 `glassEffect`，iOS 16–25 用自绘玻璃兜底（`Reader/UI/LiquidGlass.swift`）
+  最低系统已抬到 iOS 27，玻璃统一走系统原生 `glassEffect`（`Reader/UI/LiquidGlass.swift`）
 
 ## 构建环境：必须使用 macOS
 
@@ -55,9 +55,12 @@ PrincipalClass 对应类是否存在、bundle id 前缀一致性）。当前结�
 
 ### 没有 Mac 时怎么拿到编译反馈
 
-`.github/workflows/build.yml` 会在 GitHub 的 `macos-15` runner 上跑
+`.github/workflows/build-ios-unsigned.yml` 在 GitHub 的 `xcode-27`（macOS 27 + Xcode 27）runner 上跑
 `xcodegen generate` → `xcodebuild build`（不签名），并把编译错误写进 Actions 的
-Job Summary、上传 `build.log` 与生成好的 `Reader.xcodeproj`。
+Job Summary、上传 `build.log` 和打包好的未签名 IPA。
+
+工程最低系统是 iOS 27，构建需要 iOS 27 SDK，也就是 Xcode 27：更老的 Xcode 会直接报
+「deployment target 27.0 超出支持的版本范围」。
 
 push 到 GitHub 后到 Actions 页面看结果即可；公开仓库不消耗额度。
 
@@ -166,9 +169,14 @@ CSS 的 WKWebView 渲染层——后者正是早先被移除的自研引擎。
 - 阅读页用 `fullScreenCover` 呈现，再叠上 `.statusBarHidden(true)` 与
   `.persistentSystemOverlays(.hidden)`：状态栏、Home 指示条都不占位，正文排到屏幕边缘；
   `ReaderHostController` 里同时重写 `prefersStatusBarHidden` / `prefersHomeIndicatorAutoHidden` 兜底。
-- 状态栏隐藏后竖屏的 `window.safeAreaInsets.top` 可能是 0，Readium 的 `contentInset`
-  把竖屏上边距抬到 52，正文不会钻到刘海 / 灵动岛下面。
-- 悬浮工具栏默认显示 3 秒后自动收起，点屏幕中部随时呼出（目录、外观面板仍从工具栏进入）。
+- Readium 默认会把刘海 / 灵动岛 / Home 指示条算成上下内容边距。阅读页要整屏铺满，
+  所以 `ReadiumReaderView.Coordinator` 实现了 `navigatorContentInset(_:)` 直接返回 `.zero`
+  （这个回调优先于 `Configuration.contentInset`），配置里的边距也同步成 0：
+  正文从屏幕最上沿一直排到最下沿，不再避让安全区。
+- 代价是竖屏第一行可能压到灵动岛下方；要恢复避让，把该回调改成返回
+  `navigator.view.window?.safeAreaInsets` 即可。
+- 悬浮工具栏仍留在安全区内（返回键、目录按钮不会被刘海 / 灵动岛挡住），
+  默认显示 3 秒后自动收起，点屏幕中部随时呼出（目录、外观面板仍从工具栏进入）。
 
 ### 长时间阅读为什么会越来越卡
 
@@ -229,4 +237,4 @@ CSS 的 WKWebView 渲染层——后者正是早先被移除的自研引擎。
   所有 Readium API 的签名均对照 [3.11.1 tag 源码](https://github.com/readium/swift-toolkit/tree/3.11.1)
   与官方文档逐个核验，但编译期错误仍可能存在，首次构建若报错多为小问题（缺失 import、
   可选解包），可按报错位置微调。
-- iOS 16.0+，仅 iPhone（`TARGETED_DEVICE_FAMILY: 1`）。
+- iOS 27.0+，仅 iPhone（`TARGETED_DEVICE_FAMILY: 1`）。
