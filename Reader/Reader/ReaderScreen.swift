@@ -433,6 +433,9 @@ struct ReaderErrorView: View {
 }
 
 /// 目录面板
+///
+/// TOCEntry 是扁平结构，只带 `level`。这里按 level 还原成树，再只渲染
+/// 「已展开节点」的可见行——比直接铺平所有层级更接近纸质书的目录结构。
 struct TOCSheet: View {
     let entries: [TOCEntry]
     let selectedID: String?
@@ -440,6 +443,8 @@ struct TOCSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: SettingsStore
+    @State private var expandedIDs: Set<String> = []
+    @State private var didPrepareExpansion = false
 
     var body: some View {
         NavigationStack {
@@ -451,33 +456,21 @@ struct TOCSheet: View {
                         Text("这本书没有提供目录")
                             .foregroundStyle(.secondary)
                     } else {
-                        List(entries) { entry in
-                            Button {
-                                onSelect(entry)
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 8) {
-                                    if entry.level > 0 {
-                                        Rectangle()
-                                            .fill(.clear)
-                                            .frame(width: CGFloat(entry.level) * 12)
-                                    }
-                                    Text(entry.title)
-                                        .font(entry.level == 0 ? .body : .callout)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(2)
-                                    Spacer(minLength: 0)
-                                    if entry.id == selectedID {
-                                        Image(systemName: "smallcircle.filled.circle")
-                                            .foregroundStyle(.tint)
-                                    }
+                        List(visibleRows) { row in
+                            TOCRow(
+                                node: row.node,
+                                depth: row.depth,
+                                selected: row.node.id == selectedID,
+                                expanded: expandedIDs.contains(row.node.id),
+                                onToggle: { toggle(row.node.id) },
+                                onSelect: {
+                                    onSelect(row.node.entry)
+                                    dismiss()
                                 }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                            )
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 7, leading: 18, bottom: 7, trailing: 18))
+                            .listRowInsets(EdgeInsets(top: 4, leading: 18, bottom: 4, trailing: 18))
                         }
                         .listStyle(.plain)
                         .scrollContentBackground(.hidden)
@@ -495,7 +488,135 @@ struct TOCSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .glassSheetBackground()
+        .onAppear {
+            guard !didPrepareExpansion else { return }
+            didPrepareExpansion = true
+            // 默认展开第一层，避免带有「部 / 卷」层级的大目录一打开只剩几个标题。
+            expandedIDs = Set(tocTree.filter { !$0.children.isEmpty }.map(\.id))
+        }
     }
+
+    // MARK: - 树结构
+
+    private var tocTree: [TOCNode] {
+        var roots: [TOCNodeBuilder] = []
+        var stack: [TOCNodeBuilder] = []
+
+        for entry in entries {
+            let node = TOCNodeBuilder(entry)
+            // 回到正确的父级：level 可能跳级，用「栈顶 level < 当前 level」判断。
+            while let last = stack.last, last.entry.level >= entry.level {
+                stack.removeLast()
+            }
+            if let parent = stack.last {
+                parent.children.append(node)
+            } else {
+                roots.append(node)
+            }
+            stack.append(node)
+        }
+
+        func build(_ builders: [TOCNodeBuilder]) -> [TOCNode] {
+            builders.map { TOCNode(entry: $0.entry, children: build($0.children)) }
+        }
+        return build(roots)
+    }
+
+    /// 当前应该显示的行，子节点只有在父节点展开时才出现。
+    private var visibleRows: [TOCVisibleRow] {
+        var rows: [TOCVisibleRow] = []
+
+        func append(_ nodes: [TOCNode], depth: Int) {
+            for node in nodes {
+                rows.append(TOCVisibleRow(node: node, depth: depth))
+                guard expandedIDs.contains(node.id) else { continue }
+                append(node.children, depth: depth + 1)
+            }
+        }
+
+        append(tocTree, depth: 0)
+        return rows
+    }
+
+    private func toggle(_ id: String) {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            if expandedIDs.contains(id) {
+                expandedIDs.remove(id)
+            } else {
+                expandedIDs.insert(id)
+            }
+        }
+    }
+}
+
+private struct TOCRow: View {
+    let node: TOCNode
+    let depth: Int
+    let selected: Bool
+    let expanded: Bool
+    let onToggle: () -> Void
+    let onSelect: () -> Void
+
+    private var hasChildren: Bool { !node.children.isEmpty }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if hasChildren {
+                Button(action: onToggle) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "折叠" : "展开")
+            } else {
+                // 没有子项也留出同样宽度的空位，让同级标题左对齐。
+                Color.clear.frame(width: 20, height: 30)
+            }
+
+            Button(action: onSelect) {
+                HStack(spacing: 8) {
+                    Text(node.entry.title)
+                        .font(depth == 0 ? .body : .callout)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    if selected {
+                        Image(systemName: "smallcircle.filled.circle")
+                            .foregroundStyle(.tint)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, CGFloat(depth) * 14)
+    }
+}
+
+private final class TOCNodeBuilder {
+    let entry: TOCEntry
+    var children: [TOCNodeBuilder] = []
+
+    init(_ entry: TOCEntry) {
+        self.entry = entry
+    }
+}
+
+private struct TOCNode: Identifiable {
+    let entry: TOCEntry
+    let children: [TOCNode]
+
+    var id: String { entry.id }
+}
+
+private struct TOCVisibleRow: Identifiable {
+    let node: TOCNode
+    let depth: Int
+
+    var id: String { node.id }
 }
 
 /// 外观设置面板：字号、行距、主题、字体、边距、翻页方式
@@ -533,6 +654,7 @@ struct AppearanceSheetContent: View {
                     themeSection
                     typographySection
                     fontSection
+                    pageTurnSection
                     optionsSection
                 }
                 .padding(.horizontal, 16)
@@ -626,6 +748,42 @@ struct AppearanceSheetContent: View {
         }
     }
 
+    private var pageTurnSection: some View {
+        GlassSection(
+            "翻页",
+            footer: "「仿真」会模拟纸张卷起的立体效果；滚动阅读没有翻页动作，此效果不生效。仿真翻页由截图 + Core Animation 实现，两套阅读引擎表现一致。"
+        ) {
+            GlassRow {
+                Toggle("滚动阅读（不分页）", isOn: $appearance.isScrolling)
+                    .font(.system(size: 15))
+                    .tint(.accentColor)
+            }
+
+            GlassRow(showsDivider: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("翻页效果")
+                            .font(.system(size: 15))
+                        Spacer()
+                        Text(appearance.pageTurnStyle.title)
+                            .font(.system(size: 14))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Picker("翻页效果", selection: $appearance.pageTurnStyle) {
+                        ForEach(AppearanceSettings.PageTurnStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(appearance.isScrolling)
+                    .opacity(appearance.isScrolling ? 0.45 : 1)
+                }
+            }
+        }
+    }
+
     private var optionsSection: some View {
         GlassSection(
             "排版选项",
@@ -636,13 +794,8 @@ struct AppearanceSheetContent: View {
                     .font(.system(size: 15))
                     .tint(.accentColor)
             }
-            GlassRow {
-                Toggle("两端对齐", isOn: $appearance.justify)
-                    .font(.system(size: 15))
-                    .tint(.accentColor)
-            }
             GlassRow(showsDivider: false) {
-                Toggle("滚动阅读（不分页）", isOn: $appearance.isScrolling)
+                Toggle("两端对齐", isOn: $appearance.justify)
                     .font(.system(size: 15))
                     .tint(.accentColor)
             }

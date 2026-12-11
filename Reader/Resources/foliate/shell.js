@@ -40,7 +40,7 @@ window.addEventListener('unhandledrejection', event => {
 let view = null
 let book = null
 let zipReader = null
-const layout = { flow: 'paginated', columns: 1, maxInlineSize: 390, gap: 7, verticalMargin: 0 }
+const layout = { flow: 'paginated', columns: 1, maxInlineSize: 390, gap: 7, verticalMargin: 0, pageTurn: 'slide' }
 
 // MARK: - SHA-1（IDPF / Adobe 字体混淆需要用；自定义 scheme / 非安全上下文里没有 crypto.subtle）
 
@@ -214,14 +214,29 @@ const attachDocument = doc => {
     let frame = null
     try { frame = win.frameElement } catch (error) { frame = null }
     let touchStart = null
+    // 仿真模式下横向滑动由原生播放动画，滑动后浏览器可能还会补一个 click，
+    // 用一个短暂的时间窗把它吞掉，避免一次手势翻两页。
+    const interaction = { suppressClickUntil: 0 }
 
     const pageTurn = direction => {
         if (layout.flow === 'scrolled') return
+        // 仿真翻页由原生截屏 + Core Animation 播放，这里只把方向交回去。
+        // 连续点击/滑动由原生侧加锁，避免一次手势翻两页。
+        if (layout.pageTurn === 'curl') {
+            bridge.post('turn', { direction })
+            return
+        }
         const action = direction > 0 ? view.goRight.bind(view) : view.goLeft.bind(view)
         Promise.resolve(action()).catch(error => console.warn('page turn failed', error))
     }
 
     doc.addEventListener('click', event => {
+        if (Date.now() < interaction.suppressClickUntil) {
+            interaction.suppressClickUntil = 0
+            event.preventDefault()
+            event.stopImmediatePropagation()
+            return
+        }
         const target = event.target
         if (target?.closest?.('a, button, input, textarea, select, [contenteditable]')) return
         const selection = win.getSelection?.()
@@ -246,6 +261,8 @@ const attachDocument = doc => {
         const start = touchStart
         touchStart = null
         if (!start || layout.flow === 'scrolled') return
+        // 仿真模式的滑动已经由下面的捕获阶段处理，这里不再重复翻页。
+        if (layout.pageTurn === 'curl') return
         if (Date.now() - start.time > 500) return
         const touch = event.changedTouches[0]
         if (!touch) return
@@ -257,6 +274,37 @@ const attachDocument = doc => {
         // 向右滑 = 上一页（iBooks 的习惯），方向交给 view.goLeft/goRight 处理 RTL。
         pageTurn(dx > 0 ? -1 : 1)
     }, { passive: true })
+
+    // 仿真模式：必须在 foliate paginator 的 touchmove 之前拦下横向滑动，
+    // 否则它会自己把内容滚到下一页，原生再翻一次就变成一次手势翻两页。
+    // 捕获阶段 + stopImmediatePropagation 能同时挡住 paginator 的滚动和平移模式下的
+    // 浏览器默认行为。
+    doc.addEventListener('touchmove', event => {
+        if (layout.flow === 'scrolled' || layout.pageTurn !== 'curl') return
+        const start = touchStart
+        if (!start || event.touches.length !== 1) return
+        const touch = event.touches[0]
+        const dx = touch.clientX - start.x
+        const dy = touch.clientY - start.y
+        if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.1) return
+        const selection = win.getSelection?.()
+        if (selection && !selection.isCollapsed) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        // 记录方向：向右滑 = 上一页。
+        start.swiped = dx > 0 ? -1 : 1
+    }, { passive: false, capture: true })
+
+    doc.addEventListener('touchend', event => {
+        if (layout.flow === 'scrolled' || layout.pageTurn !== 'curl') return
+        const start = touchStart
+        touchStart = null
+        if (!start?.swiped) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        interaction.suppressClickUntil = Date.now() + 400
+        pageTurn(start.swiped)
+    }, { passive: false, capture: true })
 }
 
 // MARK: - 对外 API
@@ -335,6 +383,40 @@ const getLocation = () => {
     }
 }
 
+// 原生侧收到 `turn` 消息后调用：不播放 Web 侧动画，只做一次瞬时翻页，
+// 返回值告诉原生这次是否真的翻到了新位置（书首/书尾返回 false）。
+const turnPage = async direction => {
+    if (!view || layout.flow === 'scrolled') return false
+    // 位置键要同时覆盖流式分页（page/containerPosition）和固定版式
+    // （renderer.position），否则固版横屏左右页互换时 lastLocation 不变，
+    // 会被误判成「没有翻页」而撤掉原生翻页动画。
+    const positionKey = () => {
+        const current = view.lastLocation
+        const renderer = view.renderer
+        const parts = [
+            current?.cfi,
+            current?.fraction,
+            current?.section?.current,
+            current?.section?.total,
+        ]
+        if (renderer && 'position' in renderer) parts.push(renderer.position)
+        else if (renderer && 'page' in renderer) {
+            parts.push(renderer.page, renderer.pages, renderer.containerPosition)
+        }
+        return parts.join('|')
+    }
+
+    const beforeKey = positionKey()
+    const action = direction > 0 ? view.goRight.bind(view) : view.goLeft.bind(view)
+    try {
+        await action()
+    } catch (error) {
+        console.warn('page turn failed', error)
+        return false
+    }
+    return positionKey() !== beforeKey
+}
+
 globalThis.modu = {
     openBook,
     getLocation,
@@ -344,6 +426,7 @@ globalThis.modu = {
     goToFraction: fraction => view ? view.goToFraction(fraction) : Promise.resolve(),
     next: () => view ? view.next() : Promise.resolve(),
     prev: () => view ? view.prev() : Promise.resolve(),
+    turnPage,
     close: closeBook,
 }
 

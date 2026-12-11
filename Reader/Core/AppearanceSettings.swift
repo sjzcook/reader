@@ -4,6 +4,24 @@ import UIKit
 
 /// 阅读外观设置，两台引擎共用同一份配置。
 struct AppearanceSettings: Codable, Equatable {
+    /// 分页阅读时的翻页效果。
+    ///
+    /// `.slide` 是原先的平移翻页；`.curl` 是新增的仿真翻页（纸张卷起），
+    /// 由原生侧截屏 + Core Animation 实现，Readium 与 Foliate 共用同一套动画。
+    enum PageTurnStyle: String, Codable, CaseIterable, Identifiable {
+        case slide
+        case curl
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .slide: return "平移"
+            case .curl: return "仿真"
+            }
+        }
+    }
+
     enum ThemeKind: String, Codable, CaseIterable, Identifiable {
         case light, sepia, dark
         var id: String { rawValue }
@@ -87,12 +105,45 @@ struct AppearanceSettings: Codable, Equatable {
     var isScrolling: Bool = false
     /// 分页模式下的双栏（仅横屏有效）
     var twoColumns: Bool = false
+    /// 分页模式下的翻页效果。
+    var pageTurnStyle: PageTurnStyle = .slide
     /// 是否允许两端对齐
     var justify: Bool = true
 
     static let `default` = AppearanceSettings()
 
     var fontFamilyLabel: String { fontFamily ?? "原书字体" }
+
+    /// 当前是否应该使用仿真翻页。滚动阅读没有「翻页」动作，始终不启用。
+    var usesPageCurl: Bool {
+        !isScrolling && pageTurnStyle == .curl
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case theme, fontSize, lineHeight, paragraphSpacing, pageMargin
+        case publisherStyles, fontFamily, isScrolling, twoColumns
+        case pageTurnStyle, justify
+    }
+
+    // 新字段必须用 decodeIfPresent 读取：旧版本保存在 UserDefaults 里的
+    // appearance JSON 没有 pageTurnStyle，用合成的 init(from:) 会整份解码失败，
+    // 用户升级后外观设置会突然全部回到默认值。
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        theme = try container.decodeIfPresent(ThemeKind.self, forKey: .theme) ?? .light
+        fontSize = try container.decodeIfPresent(Double.self, forKey: .fontSize) ?? 19
+        lineHeight = try container.decodeIfPresent(Double.self, forKey: .lineHeight) ?? 1.7
+        paragraphSpacing = try container.decodeIfPresent(Double.self, forKey: .paragraphSpacing) ?? 0.55
+        pageMargin = try container.decodeIfPresent(Double.self, forKey: .pageMargin) ?? 0.06
+        publisherStyles = try container.decodeIfPresent(Bool.self, forKey: .publisherStyles) ?? false
+        fontFamily = try container.decodeIfPresent(String.self, forKey: .fontFamily)
+        isScrolling = try container.decodeIfPresent(Bool.self, forKey: .isScrolling) ?? false
+        twoColumns = try container.decodeIfPresent(Bool.self, forKey: .twoColumns) ?? false
+        pageTurnStyle = try container.decodeIfPresent(PageTurnStyle.self, forKey: .pageTurnStyle) ?? .slide
+        justify = try container.decodeIfPresent(Bool.self, forKey: .justify) ?? true
+    }
 }
 
 extension AppearanceSettings {

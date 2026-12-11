@@ -51,6 +51,8 @@ final class FoliateSession: NSObject {
     var onFatalError: (@MainActor (String) -> Void)?
     var onExternalLink: (@MainActor (URL) -> Void)?
     var onCenterTap: (@MainActor () -> Void)?
+    /// 仿真翻页模式下，书页里的点击/滑动只把方向交回来，由原生播放动画。
+    var onPageTurn: (@MainActor (Int) -> Void)?
 
     private static let messageHandlerName = "modu"
     private static let assetsFolder = "foliate"
@@ -165,6 +167,25 @@ final class FoliateSession: NSObject {
         }
     }
 
+    /// 瞬时翻一页（不带动画）。返回 false 表示已经到书首/书尾。
+    /// 仿真翻页时由 `FoliateReadingContainer` 先截屏，再调用这里。
+    func turnPage(_ direction: Int) async -> Bool {
+        guard isOpen else { return false }
+        let raw: Any?
+        do {
+            raw = try await call(
+                "return await window.modu.turnPage(direction)",
+                arguments: ["direction": direction]
+            )
+        } catch {
+            return false
+        }
+        guard let value = raw else { return false }
+        if let bool = value as? Bool { return bool }
+        if let number = value as? NSNumber { return number.boolValue }
+        return false
+    }
+
     func close() {
         appearanceTask?.cancel()
         appearanceTask = nil
@@ -247,6 +268,8 @@ final class FoliateSession: NSObject {
             ))
         case "tap":
             if (body["zone"] as? String) == "center" { onCenterTap?() }
+        case "turn":
+            onPageTurn?(Int(Self.number(body["direction"])))
         case "external-link":
             if let href = body["href"] as? String, let url = URL(string: href) {
                 onExternalLink?(url)

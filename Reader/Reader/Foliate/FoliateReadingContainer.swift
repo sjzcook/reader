@@ -25,6 +25,8 @@ struct FoliateReadingContainer: View {
     @State private var chromeAutoHideTask: Task<Void, Never>?
     @State private var viewport: CGSize = .zero
     @State private var didStart = false
+    /// 仿真翻页动画进行中：忽略重复的点击/滑动，避免一次手势翻两页。
+    @State private var isTurning = false
 
     init(book: Book, onClose: @escaping () -> Void, onFallback: @escaping (String) -> Void) {
         self.book = book
@@ -123,6 +125,7 @@ struct FoliateReadingContainer: View {
         session.onLocation = { location in handleLocation(location) }
         session.onCenterTap = { toggleChrome() }
         session.onExternalLink = { url in UIApplication.shared.open(url) }
+        session.onPageTurn = { direction in handlePageTurn(direction) }
         session.onError = { message in DebugLog.error("foliate: \(message)") }
         session.onFatalError = { message in
             onFallback("\(message)，已切回 Readium")
@@ -174,6 +177,34 @@ struct FoliateReadingContainer: View {
             chrome.title = label
         }
         progressWriter.record(location)
+    }
+
+    /// 仿真翻页：先盖住当前页面，再让 WebView 瞬时翻页，最后把快照卷走。
+    /// 非仿真模式通常不会走到这里（shell.js 会自己翻页）；只有设置刚切换、
+    /// JS 还没收到新布局时才会兜底。
+    @MainActor
+    private func handlePageTurn(_ direction: Int) {
+        guard let session else { return }
+        guard settings.appearance.usesPageCurl else {
+            Task { _ = await session.turnPage(direction) }
+            return
+        }
+        guard !isTurning else { return }
+        isTurning = true
+
+        Task { @MainActor in
+            defer { isTurning = false }
+            let curtain = PageCurlAnimator.overlay(
+                of: session.webView,
+                background: settings.appearance.theme.uiBackground
+            )
+            let moved = await session.turnPage(direction)
+            if moved, let curtain {
+                await PageCurlAnimator.animate(overlay: curtain, forward: direction > 0)
+            } else {
+                PageCurlAnimator.cancel(curtain)
+            }
+        }
     }
 
     /// 页边距直接做在 WebView 的宽度上，不写进书的 CSS——保持「原书版式」零注入。

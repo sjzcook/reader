@@ -19,15 +19,24 @@
 - **本地添加**：书架页 `+` 按钮调起系统文件选择器，支持一次多选
 - **通过分享添加**：系统分享面板中出现「导入到墨读」，文件先落 App Group 共享目录，主 App 下次启动自动入库
 - **其它入口**：`文件` App / 邮件 / 微信「用其他应用打开」直接交给本 App；`modu://import?path=<url>` URL Scheme
-- 阅读：分页 / 滚动两种翻页方式，主题（白天 / 羊皮纸 / 夜间）、字号、行距、段间距、页边距、字体、两端对齐、书籍自带排版开关
+- 阅读：分页 / 滚动两种阅读方式，分页下可选「平移 / 仿真」翻页效果（仿真翻页模拟纸张卷起，Readium 与 Foliate 共用原生截屏动画），主题（白天 / 羊皮纸 / 夜间）、字号、行距、段间距、页边距、字体、两端对齐、书籍自带排版开关
 - **双引擎**：设置里可切换 Readium（默认）/ Foliate；Foliate 用 Range 按需读取压缩包，
   大文件更省内存，且「原书版式」下不往书里注入任何 CSS（见下文「双引擎」）
 - **全屏阅读**：阅读页隐藏状态栏与 Home 指示条，正文不避让安全区、铺满整屏；悬浮工具栏 3 秒后自动让位，点屏幕中部随时呼出
-- 目录跳转、阅读进度自动记忆（用 Readium `Locator` 精确到章内位置）
+- 可折叠目录（按章节层级展开 / 收起）、目录跳转、阅读进度自动记忆（用 Readium `Locator` 精确到章内位置）
 - 封面提取、书库搜索、排序（最近 / 添加时间 / 书名 / 作者）、网格 / 列表切换
 - 去重导入（EPUB identifier 或同名同大小文件）
 - **Liquid Glass 视觉**：书架/设置/阅读页统一使用玻璃卡片与悬浮玻璃胶囊工具栏；
   最低系统已抬到 iOS 27，玻璃统一走系统原生 `glassEffect`（`Reader/UI/LiquidGlass.swift`）
+
+## 翻页效果
+
+外观面板「翻页」提供两种分页效果：
+
+- **平移**：保持原来的行为。Readium 用 `DirectionalNavigationAdapter` + 自带滚动视图翻页，Foliate 在 `shell.js` 里调用 `view.goRight()` / `view.goLeft()`。
+- **仿真**：翻页前先用 `PageCurlAnimator` 截下当前页面，让引擎瞬时切页，再用 Core Animation 的 `pageCurl` 转场把截图卷走，露出新页面。
+
+选择「滚动阅读（不分页）」时没有翻页动作，仿真效果自动不生效。仿真翻页只在分页模式下接管手势：Readium 会关掉内部翻页滚动视图的 pan，Foliate 会在 iframe 的捕获阶段拦下横向滑动，避免引擎和原生各翻一次。
 
 ## 构建环境：必须使用 macOS
 
@@ -101,7 +110,7 @@ Reader/
     Book.swift               # 书籍模型（元数据 + 阅读进度）
     LibraryStore.swift       # 书库（JSON 索引 + 文件管理）
     SettingsStore.swift      # 设置（外观、导入行为、渲染引擎），存共享 UserDefaults
-    AppearanceSettings.swift # 外观模型
+    AppearanceSettings.swift # 外观模型（含翻页效果）
     ReaderEngineKind.swift   # 渲染引擎枚举（readium / foliate）
     ImportService.swift      # EPUB 解析入库、封面提取、去重
   Reader/
@@ -117,6 +126,7 @@ Reader/
     LibraryScreen.swift      # 书架
     SettingsScreen.swift     # 设置页（含渲染引擎切换）
     LiquidGlass.swift        # 液态玻璃设计系统：玻璃表面 / 光晕背景 / 玻璃分组卡片
+    PageCurlAnimator.swift   # 仿真翻页：截屏 + Core Animation pageCurl 转场
     CoverImageCache.swift    # 封面解码缓存（NSCache）
   Resources/
     Assets.xcassets          # AppIcon、AccentColor
@@ -319,6 +329,9 @@ Foliate 用 `foliateLocationJSON`。
   可选解包），可按报错位置微调。
 - **Foliate 引擎的 Swift 层同样未编译**：本地 HTTP 服务、WKWebView 宿主、设置与回退 UI
   需要 CI 的 Xcode 27 编译 + 真机验证；JS 层已在 Chromium 里跑过（见「双引擎 → 验证状态」）。
+- **仿真翻页的视觉效果需要在真机确认**：动画使用 Core Animation 的 `pageCurl` 转场；
+  Readium 内部分页滚动视图的手势接管依赖视图层级查找，首次打开后如果翻页仍按平移方式
+  响应，重点检查 `ReadiumReaderView` 里 `findPagingScrollView` 是否找到了分页用的 UIScrollView。
 - Foliate 引擎下选中/复制/查词/朗读、无障碍不如 Readium 完整；两套引擎的阅读进度不能互转，
   只按各自字段恢复。
 - iOS 27.0+，仅 iPhone（`TARGETED_DEVICE_FAMILY: 1`）。

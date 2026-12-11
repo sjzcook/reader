@@ -43,6 +43,9 @@ extension AppearanceSettings {
             "maxInlineSize": Double(width / CGFloat(columns)),
             "gap": 7.0,
             "verticalMargin": 0.0,
+            // shell.js 在 curl 模式下不再自己翻页，而是把方向回传给原生，
+            // 由原生截屏并播放仿真翻页动画。
+            "pageTurn": usesPageCurl ? "curl" : "slide",
         ]
     }
 }

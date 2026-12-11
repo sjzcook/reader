@@ -249,6 +249,10 @@ export class FixedLayout extends HTMLElement {
             ? spread.left ?? spread.right : spread.right ?? spread.left)
         return this.book.sections.indexOf(section)
     }
+    /// 当前跨页位置（含左右页），供 shell.js 判断「瞬时针翻页是否真的移动了」。
+    get position() {
+        return `${this.#index}:${this.#side ?? ''}`
+    }
     #reportLocation(reason) {
         this.dispatchEvent(new CustomEvent('relocate', { detail:
             { reason, range: null, index: this.index, fraction: 0, size: 1 } }))

@@ -49,13 +49,39 @@ struct SettingsScreen: View {
     // MARK: - 阅读
 
     private var readingSection: some View {
-        GlassSection("阅读") {
+        GlassSection(
+            "阅读",
+            footer: "「仿真」会模拟纸张卷起的立体效果；打开「滚动阅读」后没有翻页动作，此效果不生效。更多排版选项见「外观与排版」。"
+        ) {
             GlassRow {
                 Toggle(isOn: $settings.openAfterImport) {
                     Text("导入后自动打开")
                         .font(.system(size: 15))
                 }
                 .tint(.accentColor)
+            }
+
+            GlassRow {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("翻页效果")
+                            .font(.system(size: 15))
+                        Spacer()
+                        Text(settings.appearance.pageTurnStyle.title)
+                            .font(.system(size: 14))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Picker("翻页效果", selection: $settings.appearance.pageTurnStyle) {
+                        ForEach(AppearanceSettings.PageTurnStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(settings.appearance.isScrolling)
+                    .opacity(settings.appearance.isScrolling ? 0.45 : 1)
+                }
             }
 
             GlassRow(showsDivider: false) {
