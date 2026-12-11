@@ -128,17 +128,21 @@ private struct ReadiumReadingContainer: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             if let publication {
-                ReadiumReaderView(
-                    publication: publication,
-                    engine: engine,
-                    appearance: settings.appearance,
-                    initialLocator: initialLocator,
-                    onLocationChange: { locator in
-                        handleLocation(locator)
-                    },
-                    onCenterTap: { toggleChrome() },
-                    pendingLink: pendingLink
-                )
+                GeometryReader { proxy in
+                    ReadiumReaderView(
+                        publication: publication,
+                        engine: engine,
+                        appearance: settings.appearance,
+                        initialLocator: initialLocator,
+                        onLocationChange: { locator in
+                            handleLocation(locator)
+                        },
+                        onCenterTap: { toggleChrome() },
+                        pendingLink: pendingLink
+                    )
+                    .padding(.top, verticalMargin(settings.appearance.topMargin, for: proxy.size.height))
+                    .padding(.bottom, verticalMargin(settings.appearance.bottomMargin, for: proxy.size.height))
+                }
                 .ignoresSafeArea()
             } else if let error {
                 ReaderErrorView(message: error, onClose: onClose)
@@ -220,6 +224,13 @@ private struct ReadiumReadingContainer: View {
         }
         // 翻页会连续触发，这里只记录，真正写库交给防抖。
         progressWriter.record(locator, progress: total)
+    }
+
+    /// 上下边距直接做在 Readium 视图的外层。相比 `navigatorContentInset`，
+    /// 它不需要等 Readium 内部重新布局，拖滑块时能立即看到变化。
+    private func verticalMargin(_ value: Double, for height: CGFloat) -> CGFloat {
+        guard !settings.appearance.publisherStyles else { return 0 }
+        return max(0, min(value, 0.3)) * height
     }
 
     // MARK: - 工具栏
@@ -653,6 +664,7 @@ struct AppearanceSheetContent: View {
                 VStack(spacing: 22) {
                     themeSection
                     typographySection
+                    marginSection
                     fontSection
                     pageTurnSection
                     optionsSection
@@ -710,21 +722,38 @@ struct AppearanceSheetContent: View {
                 text: String(format: "%.2f em", appearance.paragraphSpacing),
                 showsDivider: false
             )
+        }
+    }
 
-            GlassRow {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("页边距")
-                            .font(.system(size: 15))
-                        Spacer()
-                        Text("\(Int(appearance.pageMargin * 100))%")
-                            .font(.system(size: 15))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(value: $appearance.pageMargin, in: 0.02...0.18, step: 0.01)
-                }
-            }
+    private var marginSection: some View {
+        GlassSection(
+            "页边距",
+            footer: "上 / 下边距按屏幕高度计算，左右边距按屏幕宽度计算。打开「使用书籍自带排版」时这些边距不生效。"
+        ) {
+            sliderRow(
+                title: "上边距",
+                value: $appearance.topMargin,
+                range: 0...0.2,
+                step: 0.01,
+                text: "\(Int((appearance.topMargin * 100).rounded()))%"
+            )
+
+            sliderRow(
+                title: "下边距",
+                value: $appearance.bottomMargin,
+                range: 0...0.2,
+                step: 0.01,
+                text: "\(Int((appearance.bottomMargin * 100).rounded()))%"
+            )
+
+            sliderRow(
+                title: "左右边距",
+                value: $appearance.pageMargin,
+                range: 0...0.2,
+                step: 0.01,
+                text: "\(Int((appearance.pageMargin * 100).rounded()))%",
+                showsDivider: false
+            )
         }
     }
 

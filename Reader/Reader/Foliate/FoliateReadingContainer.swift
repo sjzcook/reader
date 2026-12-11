@@ -43,6 +43,8 @@ struct FoliateReadingContainer: View {
                 if let session {
                     FoliateReaderView(session: session)
                         .padding(.horizontal, horizontalMargin(for: proxy.size.width))
+                        .padding(.top, verticalMargin(settings.appearance.topMargin, for: proxy.size.height))
+                        .padding(.bottom, verticalMargin(settings.appearance.bottomMargin, for: proxy.size.height))
                         .ignoresSafeArea()
                 }
 
@@ -207,10 +209,15 @@ struct FoliateReadingContainer: View {
         }
     }
 
-    /// 页边距直接做在 WebView 的宽度上，不写进书的 CSS——保持「原书版式」零注入。
+    /// 页边距直接做在 WebView 的外层，不写进书的 CSS——保持「原书版式」零注入。
     private func horizontalMargin(for width: CGFloat) -> CGFloat {
         guard !settings.appearance.publisherStyles else { return 0 }
         return max(0, min(settings.appearance.pageMargin, 0.2) * width)
+    }
+
+    private func verticalMargin(_ value: Double, for height: CGFloat) -> CGFloat {
+        guard !settings.appearance.publisherStyles else { return 0 }
+        return max(0, min(value, 0.3)) * height
     }
 
     // MARK: - 工具栏

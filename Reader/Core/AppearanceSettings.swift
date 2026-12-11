@@ -92,8 +92,12 @@ struct AppearanceSettings: Codable, Equatable {
     var lineHeight: Double = 1.7
     /// 段间距（em）。
     var paragraphSpacing: Double = 0.55
-    /// 页边距（相对屏幕宽度的比例）。
+    /// 左右页边距（相对屏幕宽度的比例）。
     var pageMargin: Double = 0.06
+    /// 上边距（相对屏幕高度的比例）。
+    var topMargin: Double = 0
+    /// 下边距（相对屏幕高度的比例）。
+    var bottomMargin: Double = 0
     /// 是否使用书籍自带排版。
     ///
     /// 打开后 `ReadiumEngine.preferences` 只下发翻页方式，字号、行距、段距、对齐、
@@ -120,7 +124,8 @@ struct AppearanceSettings: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case theme, fontSize, lineHeight, paragraphSpacing, pageMargin
+        case theme, fontSize, lineHeight, paragraphSpacing
+        case pageMargin, topMargin, bottomMargin
         case publisherStyles, fontFamily, isScrolling, twoColumns
         case pageTurnStyle, justify
     }
@@ -137,6 +142,8 @@ struct AppearanceSettings: Codable, Equatable {
         lineHeight = try container.decodeIfPresent(Double.self, forKey: .lineHeight) ?? 1.7
         paragraphSpacing = try container.decodeIfPresent(Double.self, forKey: .paragraphSpacing) ?? 0.55
         pageMargin = try container.decodeIfPresent(Double.self, forKey: .pageMargin) ?? 0.06
+        topMargin = try container.decodeIfPresent(Double.self, forKey: .topMargin) ?? 0
+        bottomMargin = try container.decodeIfPresent(Double.self, forKey: .bottomMargin) ?? 0
         publisherStyles = try container.decodeIfPresent(Bool.self, forKey: .publisherStyles) ?? false
         fontFamily = try container.decodeIfPresent(String.self, forKey: .fontFamily)
         isScrolling = try container.decodeIfPresent(Bool.self, forKey: .isScrolling) ?? false
