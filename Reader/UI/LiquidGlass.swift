@@ -360,7 +360,7 @@ struct GlassSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 9) {
             if let title {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .appFont(12, weight: .semibold)
                     .tracking(0.4)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 12)
@@ -373,7 +373,7 @@ struct GlassSection<Content: View>: View {
 
             if let footer {
                 Text(footer)
-                    .font(.caption)
+                    .appFont(12)
                     .foregroundStyle(.secondary)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -417,7 +417,7 @@ struct GlassToast: View {
 
     var body: some View {
         Text(text)
-            .font(.footnote.weight(.medium))
+            .appFont(13, weight: .medium)
             .foregroundStyle(.primary)
             .padding(.horizontal, 18)
             .padding(.vertical, 11)

@@ -6,6 +6,7 @@ struct LibraryScreen: View {
 
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var fontLibrary: FontLibrary
 
     @State private var searchText = ""
     @State private var sort: SortOption = .recent
@@ -114,6 +115,7 @@ struct LibraryScreen: View {
                 switch sheet {
                 case .settings:
                     SettingsScreen()
+                        .environmentObject(fontLibrary)
                 case .importer:
                     // UIDocumentPickerViewController 包在 sheet 里，选完/取消都要
                     // 自己把 sheet 关掉，否则 picker dismiss 后会留一页空白。
@@ -131,6 +133,7 @@ struct LibraryScreen: View {
                 ReaderScreen(bookID: book.id)
                     .environmentObject(library)
                     .environmentObject(settings)
+                    .environmentObject(fontLibrary)
             }
             .confirmationDialog(
                 "删除《\(pendingDelete?.title ?? "")》？",
@@ -334,13 +337,13 @@ struct BookCard: View {
                 // 最多两行，并且把两行的高度固定留出来：一行书名和两行书名的卡片
                 // 高度一致，同一行的封面、作者、进度才能对齐。
                 Text(book.title)
-                    .font(.system(size: BookTileStyle.titleFontSize, weight: .medium))
+                    .appFont(BookTileStyle.titleFontSize, weight: .medium)
                     .foregroundStyle(settings.appearance.theme.foreground)
                     .multilineTextAlignment(.leading)
                     .lineLimit(2, reservesSpace: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(book.author)
-                    .font(.system(size: 11))
+                    .appFont(11)
                     .foregroundStyle(settings.appearance.theme.foreground.opacity(0.5))
                     .lineLimit(1)
             }
@@ -403,13 +406,13 @@ struct GeneratedCover: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                        .font(.system(size: max(11, geo.size.width * 0.115), weight: .semibold))
+                        .appFont(max(11, geo.size.width * 0.115), weight: .semibold)
                         .foregroundStyle(.white.opacity(0.95))
                         .lineLimit(5)
                         .minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
                     Text(author)
-                        .font(.system(size: max(8, geo.size.width * 0.075)))
+                        .appFont(max(8, geo.size.width * 0.075))
                         .foregroundStyle(.white.opacity(0.62))
                         .lineLimit(1)
                 }
@@ -427,7 +430,7 @@ struct ProgressBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10, weight: .medium))
+            .appFont(10, weight: .medium)
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
@@ -451,11 +454,11 @@ struct BookRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(book.title)
-                    .font(.system(size: 15, weight: .medium))
+                    .appFont(15, weight: .medium)
                     .foregroundStyle(settings.appearance.theme.foreground)
                     .lineLimit(1)
                 Text(book.author)
-                    .font(.caption)
+                    .appFont(12)
                     .foregroundStyle(settings.appearance.theme.foreground.opacity(0.5))
                     .lineLimit(1)
                 HStack(spacing: 8) {
@@ -463,7 +466,7 @@ struct BookRow: View {
                     Text("·")
                     Text(book.fileSizeText)
                 }
-                .font(.caption2)
+                .appFont(11)
                 .foregroundStyle(settings.appearance.theme.foreground.opacity(0.38))
             }
             Spacer(minLength: 0)
@@ -495,21 +498,25 @@ struct EmptyLibraryView: View {
                 .liquidGlassCircle(elevation: .low)
 
             Text(isSearching ? "没有找到匹配的书" : "书架还是空的")
-                .font(.headline)
+                .appFont(17, weight: .semibold)
                 .foregroundStyle(settings.appearance.theme.foreground.opacity(0.7))
 
             if !isSearching {
                 Text("点右上角 + 从「文件」选择 EPUB，\n或在任何 App 里长按书文件 → 分享 → 导入到墨读")
-                    .font(.footnote)
+                    .appFont(13)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(settings.appearance.theme.foreground.opacity(0.42))
                     .lineSpacing(3)
 
                 Button(action: onAdd) {
-                    Label("添加 EPUB 文件", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 13)
+                    Label {
+                        Text("添加 EPUB 文件")
+                            .appFont(15, weight: .semibold)
+                    } icon: {
+                        Image(systemName: "plus")
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 13)
                 }
                 .buttonStyle(.plain)
                 .liquidGlassCapsule(tint: Color.accentColor, elevation: .medium, interactive: true)
@@ -527,7 +534,7 @@ struct ImportOverlay: View {
             VStack(spacing: 12) {
                 ProgressView()
                 Text("正在导入…")
-                    .font(.footnote)
+                    .appFont(13)
                     .foregroundStyle(.secondary)
             }
             .padding(28)

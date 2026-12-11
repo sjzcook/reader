@@ -38,6 +38,7 @@ final class FoliateSession: NSObject {
 
     let book: Book
     private(set) var appearance: AppearanceSettings
+    private(set) var customFonts: [ImportedFont]
     private let server = LocalHTTPServer()
     private(set) var webView: WKWebView!
 
@@ -59,9 +60,10 @@ final class FoliateSession: NSObject {
     /// 单章解压后的上限。超过就回退 Readium——整本多大无所谓，Range 只取当前章。
     private static let maxSectionBytes = 24 * 1024 * 1024
 
-    init(book: Book, appearance: AppearanceSettings) {
+    init(book: Book, appearance: AppearanceSettings, customFonts: [ImportedFont] = []) {
         self.book = book
         self.appearance = appearance
+        self.customFonts = customFonts
         super.init()
         configureWebView()
     }
@@ -81,6 +83,8 @@ final class FoliateSession: NSObject {
             throw FoliateError.server("应用包内缺少 foliate/shell.html")
         }
         server.serveDirectory(at: "/s/\(server.token)/foliate/", directory: assets)
+        // 自定义字体文件也走同一个回环服务，供 book 的 @font-face 加载。
+        server.serveDirectory(at: "/s/\(server.token)/fonts/", directory: FileManager.fontsURL)
 
         guard let shell = URL(string: "http://127.0.0.1:\(server.port)/s/\(server.token)/foliate/shell.html") else {
             throw FoliateError.server("无法构造渲染页地址")
@@ -102,7 +106,7 @@ final class FoliateSession: NSObject {
         }
 
         let options: [String: Any] = [
-            "css": appearance.foliateStylesheet,
+            "css": foliateCSS(for: appearance),
             "layout": appearance.foliateLayout(viewport: viewport),
             "lastLocation": lastLocation,
             "maxSectionBytes": Self.maxSectionBytes,
@@ -134,7 +138,7 @@ final class FoliateSession: NSObject {
     func scheduleAppearance(_ appearance: AppearanceSettings, viewport: CGSize) {
         self.appearance = appearance
         guard isOpen else { return }
-        let css = appearance.foliateStylesheet
+        let css = foliateCSS(for: appearance)
         let layout = appearance.foliateLayout(viewport: viewport)
         appearanceTask?.cancel()
         appearanceTask = Task { [weak self] in
@@ -145,6 +149,28 @@ final class FoliateSession: NSObject {
                 arguments: ["css": css, "layout": layout]
             )
         }
+    }
+
+    /// 字体库增删后重新下发 CSS（如果当前选中的正是自定义字体）。
+    func updateCustomFonts(_ fonts: [ImportedFont], viewport: CGSize) {
+        customFonts = fonts
+        scheduleAppearance(appearance, viewport: viewport)
+    }
+
+    /// 拼出下发给 foliate 的完整 CSS：正文排版 + 当前自定义阅读字体的 @font-face。
+    private func foliateCSS(for appearance: AppearanceSettings) -> String {
+        let base = appearance.foliateStylesheet
+        guard !appearance.publisherStyles,
+              let selected = appearance.fontFamily,
+              let font = customFonts.first(where: { $0.familyName == selected })
+        else { return base }
+
+        let family = font.familyName.replacingOccurrences(of: "\"", with: "\\\"")
+        let file = font.fileName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? font.fileName
+        let face = """
+        @font-face { font-family: "\(family)"; src: url("http://127.0.0.1:\(server.port)/s/\(server.token)/fonts/\(file)"); }
+        """
+        return base.isEmpty ? face : base + "\n" + face
     }
 
     func go(to target: String) {

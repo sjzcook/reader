@@ -33,6 +33,11 @@ extension FileManager {
         ensure(containerURL.appendingPathComponent("Library/Inbox", isDirectory: true))
     }
 
+    /// 用户导入的自定义字体：`<container>/Library/Fonts/`
+    static var fontsURL: URL {
+        ensure(containerURL.appendingPathComponent("Library/Fonts", isDirectory: true))
+    }
+
     /// 书库索引文件。
     static var libraryIndexURL: URL {
         ensure(containerURL.appendingPathComponent("Library", isDirectory: true))
@@ -55,6 +60,7 @@ extension FileManager {
         _ = booksURL
         _ = coversURL
         _ = inboxURL
+        _ = fontsURL
         removeLegacyExtractedBooks()
     }
 

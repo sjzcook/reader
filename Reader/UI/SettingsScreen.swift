@@ -5,6 +5,7 @@ struct SettingsScreen: View {
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var fontLibrary: FontLibrary
     @Environment(\.dismiss) private var dismiss
 
     @State private var showClearConfirm = false
@@ -17,6 +18,7 @@ struct SettingsScreen: View {
                 ScrollView {
                     VStack(spacing: 24) {
                         readingSection
+                        fontSection
                         engineSection
                         storageSection
                         aboutSection
@@ -32,7 +34,7 @@ struct SettingsScreen: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
-                        .font(.system(size: 15, weight: .semibold))
+                        .appFont(15, weight: .semibold)
                 }
             }
             .confirmationDialog("清空书库？", isPresented: $showClearConfirm, titleVisibility: .visible) {
@@ -56,7 +58,7 @@ struct SettingsScreen: View {
             GlassRow {
                 Toggle(isOn: $settings.openAfterImport) {
                     Text("导入后自动打开")
-                        .font(.system(size: 15))
+                        .appFont(15)
                 }
                 .tint(.accentColor)
             }
@@ -65,10 +67,10 @@ struct SettingsScreen: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("翻页效果")
-                            .font(.system(size: 15))
+                            .appFont(15)
                         Spacer()
                         Text(settings.appearance.pageTurnStyle.title)
-                            .font(.system(size: 14))
+                            .appFont(14)
                             .foregroundStyle(.secondary)
                     }
 
@@ -90,11 +92,11 @@ struct SettingsScreen: View {
                 } label: {
                     HStack(spacing: 8) {
                         Text("外观与排版")
-                            .font(.system(size: 15))
+                            .appFont(15)
                             .foregroundStyle(.primary)
                         Spacer(minLength: 0)
                         Text("\(Int(settings.appearance.fontSize))pt · \(settings.appearance.theme.title)")
-                            .font(.system(size: 14))
+                            .appFont(14)
                             .foregroundStyle(.secondary)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
@@ -105,6 +107,50 @@ struct SettingsScreen: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    // MARK: - 字体
+
+    private var fontSection: some View {
+        GlassSection(
+            "字体",
+            footer: "全局字体用于书架、设置、工具栏等软件界面；阅读字体只作用于书里的正文。支持导入 .ttf / .otf / .ttc 字体文件。"
+        ) {
+            GlassRow(showsDivider: false) {
+                NavigationLink {
+                    FontManagementScreen()
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("字体管理")
+                            .appFont(15)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Text("\(globalFontLabel) · \(readingFontLabel)")
+                            .appFont(14)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var globalFontLabel: String {
+        guard let name = settings.globalFontName else { return "系统默认" }
+        return fontLibrary.font(postScriptName: name)?.displayName ?? "已设置"
+    }
+
+    private var readingFontLabel: String {
+        guard let name = settings.appearance.fontFamily else { return "原书字体" }
+        if let custom = fontLibrary.font(familyName: name) {
+            return custom.displayName
+        }
+        return AppearanceSettings.fontChoices.first { $0.id == name }?.name ?? name
     }
 
     // MARK: - 阅读引擎
@@ -125,7 +171,7 @@ struct SettingsScreen: View {
 
             GlassRow(showsDivider: false) {
                 Text(settings.readerEngine.detail)
-                    .font(.caption)
+                    .appFont(12)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -140,14 +186,14 @@ struct SettingsScreen: View {
                 LabeledContent("书籍数量") {
                     Text("\(library.books.count) 本").foregroundStyle(.secondary)
                 }
-                .font(.system(size: 15))
+                .appFont(15)
             }
 
             GlassRow {
                 LabeledContent("占用空间") {
                     Text(formattedSize).foregroundStyle(.secondary)
                 }
-                .font(.system(size: 15))
+                .appFont(15)
             }
 
             GlassRow {
@@ -160,7 +206,7 @@ struct SettingsScreen: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .font(.system(size: 15))
+                .appFont(15)
             }
 
             GlassRow(showsDivider: false) {
@@ -168,7 +214,7 @@ struct SettingsScreen: View {
                     showClearConfirm = true
                 } label: {
                     Text("清空书库")
-                        .font(.system(size: 15, weight: .medium))
+                        .appFont(15, weight: .medium)
                         .foregroundStyle(Color.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -203,17 +249,17 @@ struct SettingsScreen: View {
                 LabeledContent("版本") {
                     Text(appVersion).foregroundStyle(.secondary)
                 }
-                .font(.system(size: 15))
+                .appFont(15)
             }
 
             GlassRow {
                 Link(destination: URL(string: "https://github.com/readium/swift-toolkit")!) {
                     HStack(spacing: 8) {
                         Text("Readium · 阅读渲染")
-                            .font(.system(size: 15))
+                            .appFont(15)
                             .foregroundStyle(.primary)
                         Spacer(minLength: 0)
-                        Text("3.11").font(.system(size: 14)).foregroundStyle(.secondary)
+                        Text("3.11").appFont(14).foregroundStyle(.secondary)
                         Image(systemName: "arrow.up.right")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.tertiary)
@@ -226,10 +272,10 @@ struct SettingsScreen: View {
                 Link(destination: URL(string: "https://github.com/witekbobrowski/EPUBKit")!) {
                     HStack(spacing: 8) {
                         Text("EPUBKit · 导入解析")
-                            .font(.system(size: 15))
+                            .appFont(15)
                             .foregroundStyle(.primary)
                         Spacer(minLength: 0)
-                        Text("1.x").font(.system(size: 14)).foregroundStyle(.secondary)
+                        Text("1.x").appFont(14).foregroundStyle(.secondary)
                         Image(systemName: "arrow.up.right")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.tertiary)

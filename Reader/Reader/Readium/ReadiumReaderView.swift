@@ -12,6 +12,9 @@ struct ReadiumReaderView: UIViewControllerRepresentable {
     let engine: ReadiumEngine
     let appearance: AppearanceSettings
     let initialLocator: Locator?
+    /// 用户导入的字体。通过 Readium 的 `@font-face` 注入，而不是依赖
+    /// CoreText 的进程级注册——WKWebView 在独立进程里不一定能看到后者。
+    let customFonts: [ImportedFont]
 
     /// 阅读位置变化
     var onLocationChange: (Locator) -> Void
@@ -188,6 +191,18 @@ struct ReadiumReaderView: UIViewControllerRepresentable {
             let preferences = parent.engine.preferences(from: parent.appearance)
             submittedPreferences = preferences
 
+            // 「原书版式」下不往书里注入任何东西；正常模式把所有已导入字体
+            // 都声明出来，这样阅读中切换自定义字体也能立刻生效。
+            let fontDeclarations: [AnyHTMLFontFamilyDeclaration] = parent.appearance.publisherStyles
+                ? []
+                : parent.customFonts.compactMap { font in
+                    guard let fileURL = FileURL(url: font.fileURL) else { return nil }
+                    return CSSFontFamilyDeclaration(
+                        fontFamily: FontFamily(rawValue: font.familyName),
+                        fontFaces: [CSSFontFace(file: fileURL, preload: true)]
+                    ).eraseToAnyHTMLFontFamilyDeclaration()
+                }
+
             let config = EPUBNavigatorViewController.Configuration(
                 preferences: preferences,
                 // 全屏阅读：正文不避让安全区，上下边距都是 0。
@@ -196,7 +211,8 @@ struct ReadiumReaderView: UIViewControllerRepresentable {
                 contentInset: [
                     .compact: (top: 0, bottom: 0),
                     .regular: (top: 0, bottom: 0),
-                ]
+                ],
+                fontFamilyDeclarations: fontDeclarations
             )
             let navigator = try EPUBNavigatorViewController(
                 publication: parent.publication,

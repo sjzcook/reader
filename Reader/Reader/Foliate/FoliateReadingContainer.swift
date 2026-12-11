@@ -12,6 +12,7 @@ struct FoliateReadingContainer: View {
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var fontLibrary: FontLibrary
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var session: FoliateSession?
@@ -87,6 +88,9 @@ struct FoliateReadingContainer: View {
             .onChange(of: settings.appearance) { newValue in
                 session?.scheduleAppearance(newValue, viewport: proxy.size)
             }
+            .onChange(of: fontLibrary.fonts) { newValue in
+                session?.updateCustomFonts(newValue, viewport: proxy.size)
+            }
         }
         .onDisappear {
             chromeAutoHideTask?.cancel()
@@ -123,7 +127,11 @@ struct FoliateReadingContainer: View {
         didStart = true
 
         let size = viewport.width > 1 ? viewport : CGSize(width: 390, height: 844)
-        let session = FoliateSession(book: book, appearance: settings.appearance)
+        let session = FoliateSession(
+            book: book,
+            appearance: settings.appearance,
+            customFonts: fontLibrary.fonts
+        )
         session.onLocation = { location in handleLocation(location) }
         session.onCenterTap = { toggleChrome() }
         session.onExternalLink = { url in UIApplication.shared.open(url) }

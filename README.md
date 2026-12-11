@@ -24,6 +24,7 @@
   大文件更省内存，且「原书版式」下不往书里注入任何 CSS（见下文「双引擎」）
 - **全屏阅读**：阅读页隐藏状态栏与 Home 指示条，正文不避让安全区、铺满整屏；悬浮工具栏 3 秒后自动让位，点屏幕中部随时呼出
 - 可折叠目录（按章节层级展开 / 收起）、目录跳转、阅读进度自动记忆（用 Readium `Locator` 精确到章内位置）
+- **字体管理**：导入 `.ttf / .otf / .ttc` 自定义字体，分别设置「全局字体」与「阅读字体」；全局字体作用于软件界面，阅读字体通过 `@font-face` 注入两套阅读引擎
 - 封面提取、书库搜索、排序（最近 / 添加时间 / 书名 / 作者）、网格 / 列表切换
 - 去重导入（EPUB identifier 或同名同大小文件）
 - **Liquid Glass 视觉**：书架/设置/阅读页统一使用玻璃卡片与悬浮玻璃胶囊工具栏；
@@ -37,6 +38,18 @@
 - **仿真**：翻页前先用 `PageCurlAnimator` 截下当前页面，让引擎瞬时切页，再用 Core Animation 的 `pageCurl` 转场把截图卷走，露出新页面。
 
 选择「滚动阅读（不分页）」时没有翻页动作，仿真效果自动不生效。仿真翻页只在分页模式下接管手势：Readium 会关掉内部翻页滚动视图的 pan，Foliate 会在 iframe 的捕获阶段拦下横向滑动，避免引擎和原生各翻一次。
+
+## 字体管理
+
+设置页「字体管理」支持导入 `.ttf / .otf / .ttc` 字体，并分成两类：
+
+- **全局字体**：用于书架、设置、工具栏等软件界面。通过 SwiftUI 的 `appFontName` 环境与统一的
+  `.appFont()` 修饰符应用；未选时使用系统字体。
+- **阅读字体**：只用于书里的正文。Readium 通过 `Configuration.fontFamilyDeclarations` 注入
+  `@font-face`，Foliate 把字体文件挂在本地 HTTP 服务的 `/fonts/` 下、把 `@font-face` 拼进正文 CSS。
+
+字体文件保存在 `<container>/Library/Fonts/`，同目录的 `fonts.json` 记录字体族名、PostScript 名和显示名；
+启动时会重新注册字体并校验失效的选择。打开「使用书籍自带排版」时不会向书里注入自定义字体。
 
 ## 构建环境：必须使用 macOS
 
@@ -111,6 +124,7 @@ Reader/
     LibraryStore.swift       # 书库（JSON 索引 + 文件管理）
     SettingsStore.swift      # 设置（外观、导入行为、渲染引擎），存共享 UserDefaults
     AppearanceSettings.swift # 外观模型（含翻页效果）
+    FontLibrary.swift        # 自定义字体导入、注册、持久化
     ReaderEngineKind.swift   # 渲染引擎枚举（readium / foliate）
     ImportService.swift      # EPUB 解析入库、封面提取、去重
   Reader/
@@ -124,7 +138,9 @@ Reader/
       FoliateAppearance.swift# AppearanceSettings → 注入 CSS / 分栏参数
   UI/
     LibraryScreen.swift      # 书架
-    SettingsScreen.swift     # 设置页（含渲染引擎切换）
+    SettingsScreen.swift     # 设置页（含渲染引擎切换、字体管理入口）
+    FontManagementScreen.swift # 字体管理：全局字体 / 阅读字体 / 导入与删除
+    AppFont.swift            # 软件界面字体环境与 `.appFont()` 统一入口
     LiquidGlass.swift        # 液态玻璃设计系统：玻璃表面 / 光晕背景 / 玻璃分组卡片
     PageCurlAnimator.swift   # 仿真翻页：截屏 + Core Animation pageCurl 转场
     CoverImageCache.swift    # 封面解码缓存（NSCache）

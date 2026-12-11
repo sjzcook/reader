@@ -26,6 +26,18 @@ final class SettingsStore: ObservableObject {
         didSet { defaults.set(readerEngine.rawValue, forKey: Keys.readerEngine) }
     }
 
+    /// 软件界面字体（PostScript 名）。nil 表示系统默认。
+    /// 只影响 SwiftUI 界面，不影响书里的正文；正文用 `appearance.fontFamily`。
+    @Published var globalFontName: String? {
+        didSet {
+            if let globalFontName {
+                defaults.set(globalFontName, forKey: Keys.globalFontName)
+            } else {
+                defaults.removeObject(forKey: Keys.globalFontName)
+            }
+        }
+    }
+
     private let defaults: UserDefaults
     /// App Group 内共享的 UserDefaults，扩展与主 App 都要能读到外观等设置。
     private let sharedDefaults: UserDefaults?
@@ -36,6 +48,7 @@ final class SettingsStore: ObservableObject {
         static let showToast = "reader.showImportToast"
         static let pendingImportCount = "reader.pendingImportCount"
         static let readerEngine = "reader.engine"
+        static let globalFontName = "reader.globalFontName"
     }
 
     init() {
@@ -52,6 +65,7 @@ final class SettingsStore: ObservableObject {
 
         openAfterImport = store.object(forKey: Keys.openAfterImport) as? Bool ?? true
         showImportToast = store.object(forKey: Keys.showToast) as? Bool ?? true
+        globalFontName = store.string(forKey: Keys.globalFontName)
         if let raw = store.string(forKey: Keys.readerEngine),
            let engine = ReaderEngineKind(rawValue: raw) {
             readerEngine = engine

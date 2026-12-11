@@ -5,13 +5,15 @@ struct ReaderApp: App {
 
     @StateObject private var settings: SettingsStore
     @StateObject private var library: LibraryStore
+    @StateObject private var fontLibrary: FontLibrary
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        // 两个 Store 的初始化会读写 App Group 目录，先把目录建好
+        // Store 的初始化会读写 App Group 目录，先把目录建好
         FileManager.prepareContainer()
         _settings = StateObject(wrappedValue: SettingsStore())
         _library = StateObject(wrappedValue: LibraryStore())
+        _fontLibrary = StateObject(wrappedValue: FontLibrary())
     }
 
     var body: some Scene {
@@ -19,6 +21,10 @@ struct ReaderApp: App {
             RootView()
                 .environmentObject(settings)
                 .environmentObject(library)
+                .environmentObject(fontLibrary)
+                .environment(\.appFontName, settings.globalFontName)
+                // 兜底：没有显式 `.appFont` 的文字也跟随全局字体。
+                .environment(\.font, settings.globalFontName.map { .custom($0, size: 17) })
                 .task {
                     // 消化分享扩展留在 Inbox 里的文件
                     await LibraryIngest.drainInbox(into: library)
@@ -115,11 +121,13 @@ enum LibraryIngest {
 struct RootView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var fontLibrary: FontLibrary
 
     var body: some View {
         LibraryScreen()
             // 界面配色跟随阅读主题，玻璃与文字才能保持一致的对比度
             .preferredColorScheme(settings.appearance.theme == .dark ? .dark : .light)
+            .onAppear(perform: validateFonts)
             .alert(
                 "导入失败",
                 isPresented: Binding(
@@ -131,5 +139,18 @@ struct RootView: View {
             } message: {
                 Text(library.lastError ?? "")
             }
+    }
+
+    /// 字体文件被删除或 manifest 丢失时，把失效的全局 / 阅读字体选择恢复默认。
+    private func validateFonts() {
+        if let name = settings.globalFontName,
+           fontLibrary.font(postScriptName: name) == nil {
+            settings.globalFontName = nil
+        }
+        if let family = settings.appearance.fontFamily,
+           fontLibrary.font(familyName: family) == nil,
+           !AppearanceSettings.fontChoices.contains(where: { $0.id == family }) {
+            settings.appearance.fontFamily = nil
+        }
     }
 }

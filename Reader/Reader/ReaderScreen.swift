@@ -99,6 +99,7 @@ private struct ReadiumReadingContainer: View {
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var fontLibrary: FontLibrary
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var engine = ReadiumEngine()
@@ -134,6 +135,7 @@ private struct ReadiumReadingContainer: View {
                         engine: engine,
                         appearance: settings.appearance,
                         initialLocator: initialLocator,
+                        customFonts: fontLibrary.fonts,
                         onLocationChange: { locator in
                             handleLocation(locator)
                         },
@@ -364,10 +366,10 @@ struct ReaderChrome: View {
 
                 VStack(spacing: 1) {
                     Text(model.title)
-                        .font(.footnote.weight(.semibold))
+                        .appFont(13, weight: .semibold)
                         .lineLimit(1)
                     Text(bookTitle)
-                        .font(.caption2)
+                        .appFont(11)
                         .opacity(0.55)
                         .lineLimit(1)
                 }
@@ -389,7 +391,7 @@ struct ReaderChrome: View {
                             Image(systemName: "list.bullet")
                                 .font(.system(size: 12, weight: .semibold))
                             Text("目录")
-                                .font(.footnote.weight(.medium))
+                                .appFont(13, weight: .medium)
                         }
                         .contentShape(Rectangle())
                     }
@@ -398,7 +400,7 @@ struct ReaderChrome: View {
                     Spacer(minLength: 0)
 
                     Text(progressText)
-                        .font(.caption.monospacedDigit())
+                        .appFont(12)
                         .opacity(0.65)
                 }
 
@@ -433,7 +435,7 @@ struct ReaderErrorView: View {
                 .font(.system(size: 40))
                 .opacity(0.35)
             Text(message)
-                .font(.callout)
+                .appFont(16)
                 .multilineTextAlignment(.center)
                 .opacity(0.75)
             Button("返回书架", action: onClose)
@@ -590,7 +592,7 @@ private struct TOCRow: View {
             Button(action: onSelect) {
                 HStack(spacing: 8) {
                     Text(node.entry.title)
-                        .font(depth == 0 ? .body : .callout)
+                        .appFont(depth == 0 ? 17 : 16)
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                     Spacer(minLength: 0)
@@ -655,6 +657,7 @@ struct AppearanceSheet: View {
 /// 外观设置的具体表单。阅读器弹窗与设置页共用，统一使用玻璃卡片。
 struct AppearanceSheetContent: View {
     @Binding var appearance: AppearanceSettings
+    @EnvironmentObject private var fontLibrary: FontLibrary
 
     var body: some View {
         ZStack {
@@ -696,12 +699,11 @@ struct AppearanceSheetContent: View {
                 Stepper(value: $appearance.fontSize, in: 12...32, step: 1) {
                     HStack {
                         Text("字号")
-                            .font(.system(size: 15))
+                            .appFont(15)
                         Spacer()
                         Text("\(Int(appearance.fontSize)) pt")
-                            .font(.system(size: 15))
+                            .appFont(15)
                             .foregroundStyle(.secondary)
-                            .monospacedDigit()
                     }
                 }
             }
@@ -759,14 +761,14 @@ struct AppearanceSheetContent: View {
 
     private var fontSection: some View {
         GlassSection("字体") {
-            GlassRow(showsDivider: false) {
+            GlassRow {
                 HStack(spacing: 8) {
                     Text("字体")
-                        .font(.system(size: 15))
+                        .appFont(15)
                     Spacer(minLength: 0)
                     Picker("字体", selection: $appearance.fontFamily) {
-                        ForEach(AppearanceSettings.fontChoices.indices, id: \.self) { index in
-                            let choice = AppearanceSettings.fontChoices[index]
+                        ForEach(readingFontChoices.indices, id: \.self) { index in
+                            let choice = readingFontChoices[index]
                             Text(choice.name).tag(choice.id)
                         }
                     }
@@ -774,7 +776,37 @@ struct AppearanceSheetContent: View {
                     .labelsHidden()
                 }
             }
+
+            GlassRow(showsDivider: false) {
+                NavigationLink {
+                    FontManagementScreen()
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("字体管理")
+                            .appFont(15)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Text("导入 / 管理")
+                            .appFont(14)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
+    }
+
+    private var readingFontChoices: [(id: String?, name: String)] {
+        var choices = AppearanceSettings.fontChoices
+        let existing = Set(choices.compactMap { $0.id })
+        for font in fontLibrary.fonts where !existing.contains(font.familyName) {
+            choices.append((font.familyName, font.displayName))
+        }
+        return choices
     }
 
     private var pageTurnSection: some View {
@@ -784,7 +816,7 @@ struct AppearanceSheetContent: View {
         ) {
             GlassRow {
                 Toggle("滚动阅读（不分页）", isOn: $appearance.isScrolling)
-                    .font(.system(size: 15))
+                    .appFont(15)
                     .tint(.accentColor)
             }
 
@@ -792,10 +824,10 @@ struct AppearanceSheetContent: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("翻页效果")
-                            .font(.system(size: 15))
+                            .appFont(15)
                         Spacer()
                         Text(appearance.pageTurnStyle.title)
-                            .font(.system(size: 14))
+                            .appFont(14)
                             .foregroundStyle(.secondary)
                     }
 
@@ -820,12 +852,12 @@ struct AppearanceSheetContent: View {
         ) {
             GlassRow {
                 Toggle("使用书籍自带排版", isOn: $appearance.publisherStyles)
-                    .font(.system(size: 15))
+                    .appFont(15)
                     .tint(.accentColor)
             }
             GlassRow(showsDivider: false) {
                 Toggle("两端对齐", isOn: $appearance.justify)
-                    .font(.system(size: 15))
+                    .appFont(15)
                     .tint(.accentColor)
             }
         }
@@ -843,12 +875,11 @@ struct AppearanceSheetContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(title)
-                        .font(.system(size: 15))
+                        .appFont(15)
                     Spacer()
                     Text(text)
-                        .font(.system(size: 15))
+                        .appFont(15)
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
                 }
                 Slider(value: value, in: range, step: step)
             }
